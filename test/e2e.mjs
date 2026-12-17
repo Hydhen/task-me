@@ -112,11 +112,15 @@ try {
   const pending = new Map();
   clicker.addEventListener('message', (e) => { const m = JSON.parse(e.data); pending.get(m.id)?.(m); });
   const call = (method, params) => new Promise((resolve) => { const i = nextId++; pending.set(i, resolve); clicker.send(JSON.stringify({ id: i, method, params })); });
-  const evaluated = await call('Runtime.evaluate', {
-    expression: 'JSON.stringify(document.getElementById("save").getBoundingClientRect())',
-    returnByValue: true,
+  // The tab may still be loading (slow CI runners): wait for the button to exist.
+  const rect = await until('fixture button rendered', async () => {
+    const evaluated = await call('Runtime.evaluate', {
+      expression: 'document.getElementById("save") ? JSON.stringify(document.getElementById("save").getBoundingClientRect()) : null',
+      returnByValue: true,
+    });
+    const value = evaluated.result?.result?.value;
+    return value ? JSON.parse(value) : null;
   });
-  const rect = JSON.parse(evaluated.result.result.value);
   const x = rect.x + rect.width / 2;
   const y = rect.y + rect.height / 2;
   await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -221,6 +225,11 @@ try {
   daemon.kill();
   app.close();
   await sleep(500);
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  // Edge may still hold profile files for a moment on Windows; leftovers in %TEMP% must not fail the run.
+  try {
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch {
+    /* ignore */
+  }
   process.exit(failed ? 1 : 0);
 }

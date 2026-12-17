@@ -174,6 +174,10 @@ try {
   await stopDaemon();
   server.close();
   await sleep(500);
-  fs.rmSync(work, { recursive: true, force: true });
+  try {
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch {
+    /* an exe may still be exiting; leftovers in %TEMP% must not fail the run */
+  }
   process.exit(failed ? 1 : 0);
 }
