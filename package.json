@@ -1,6 +1,6 @@
 {
   "name": "task-me",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local review hub: agents hand you a brief + checklist, you review in a detached Edge window and point at things with DevTools.",
   "type": "module",
   "private": true,
