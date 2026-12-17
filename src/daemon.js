@@ -6,6 +6,7 @@ import { config } from './config.js';
 import * as hub from './hub.js';
 import { readWebFile } from './runtime.js';
 import * as store from './store.js';
+import { splitTitle } from './titles.js';
 import * as updater from './updater.js';
 import { version } from './version.js';
 
@@ -19,6 +20,7 @@ const summary = (r) => ({
   id: r.id,
   title: r.title,
   label: r.label,
+  ...splitTitle(r),
   round: r.round,
   status: r.status,
   appUrl: r.appUrl,
@@ -31,6 +33,7 @@ const summary = (r) => ({
 
 const withRuntime = (r) => ({
   ...r,
+  ...splitTitle(r), // { ticket, summary } for display
   runtime: hub.runtime(r),
   // The window of an answered round follows the thread to its next round.
   successorId: store.successorOf(r)?.id ?? null,

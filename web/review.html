@@ -7,6 +7,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/favicon.ico" sizes="48x48">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/markdown.js"></script>
   <style>
     body { padding-bottom: 70px; }
     header { position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
@@ -25,6 +26,21 @@
     .past { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; font-size: 13px; }
     .past p { margin: 4px 0 0; white-space: pre-wrap; }
     .past ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+    .prose h5, .prose h6 { margin: 10px 0 4px; font-size: 13px; }
+    .prose h6 { color: var(--muted); }
+    .prose ol { margin: 8px 0; padding-left: 22px; }
+    .prose li > ul, .prose li > ol { margin: 2px 0; }
+    .prose li.task { list-style: none; margin-left: -18px; }
+    .prose li.task input { margin: 0 6px 0 0; vertical-align: -1px; }
+    .prose blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+    .prose hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+    .prose table { border-collapse: collapse; margin: 8px 0; font-size: 13px; display: block; overflow-x: auto; }
+    .prose th, .prose td { border: 1px solid var(--line); padding: 4px 10px; }
+    .prose th { background: var(--bg); text-align: left; }
+    .prose del { color: var(--muted); }
+    .prose a, .item .text a, #title a { color: var(--accent); }
+    .item .text code, #title code { background: var(--bg); padding: 0 4px; border-radius: 4px; }
+    .item .text strong { font-weight: 600; }
     main { padding: 4px 16px 16px; }
     section { margin-top: 18px; }
     .prose { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 14px; }
@@ -61,7 +77,10 @@
     #console li.error, #console li.exception { border-color: var(--bad); }
     footer { position: fixed; inset: auto 0 0 0; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
     footer .hint { margin-right: auto; font-size: 12px; color: var(--muted); }
-    .readonly textarea, .readonly input[type=checkbox] { pointer-events: none; opacity: 0.7; }
+    .readonly textarea { opacity: 0.7; resize: none; cursor: default; }
+    .readonly input[type=checkbox] { cursor: not-allowed; }
+    .readonly .item label { cursor: default; }
+    .readonly .item { opacity: 0.85; }
   </style>
 </head>
 <body>

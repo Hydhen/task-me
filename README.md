@@ -8,11 +8,12 @@ agent ──MCP / CLI──▶  daemon (127.0.0.1:4780)  ◀── review window
                           └──CDP (127.0.0.1:9223)──▶  Edge "review" profile ── app tab you inspect
 ```
 
-- Each review is its own `--app` window (no tabs or address bar) titled with the ticket label. Run as many as you like.
+- Each review is its own `--app` window (no tabs or address bar) named `Tasklist - <ticket> - <summary>`. Run as many as you like.
 - The inbox (the Start Menu shortcut, or `review-hub inbox`) lists every review, pending first, and reopens any window.
 - **Pick element** (crosshair icon) enters DevTools inspect mode in the app tab. You click, and the review gets the selector, HTML, computed styles, Angular component name (dev builds) and a cropped screenshot, attached to the checklist item.
 - Console errors, exceptions and failed requests from the app tab are recorded and returned with the verdict.
 - Notes and checkboxes autosave, so closing a window loses nothing.
+- Agent text is rendered as markdown: the brief takes headings, nested and numbered lists, task lists, tables, quotes and code blocks; checklist items and titles take inline markdown (`**bold**`, `*italic*`, `` `code` ``, links). The renderer is `web/markdown.js`, dependency-free, and raw HTML in agent text is shown as text, never run.
 - The hub never starts your app. The agent passes the running app's address as `app_url`.
 
 ## Install (Windows)
@@ -53,14 +54,18 @@ Set `REVIEW_AUTO_UPDATE=0` to turn the checks off. For a private repository, set
 
 ## Rounds
 
-When you answer "Changes requested", the agent fixes things and asks again. Rounds of the same piece of work share a **thread**, named by the `label` (a ticket key, say) or an explicit `thread`. A new round with the same label:
+When you answer "Changes requested", the agent fixes things and asks again. Rounds of the same piece of work share a **thread**, named by the `label` (the ticket id), else the ticket id the title starts with, else an explicit `thread`; matching ignores case. A new round in the same thread:
 
 - reuses your review window: after you send your verdict the window shows a waiting state, then turns into the next round by itself,
 - reuses the app tab,
 - keeps your earlier rounds' notes under "Earlier rounds",
 - replaces a previous round nobody answered (an agent waiting on it is released with status `superseded`).
 
-Reviews without a label are always their own thread and open a new window.
+Reviews with no label, no ticket id in the title and no `thread` are their own thread and open a new window.
+
+The window and the inbox show the ticket id once: `title` should be the summary only (`label` carries the ticket id, the Round chip carries the round), and a leading copy of the ticket id in the title is dropped when displaying.
+
+Once you send a verdict the whole window is read-only (checkboxes, notes, pick, screenshot, annotations) so the agent reads exactly what you sent; the hub refuses edits to a sent review until you click Reopen.
 
 ## Agent interface
 
@@ -70,7 +75,7 @@ MCP tools: `request_review`, `wait_for_review`, `get_review`, `list_reviews`.
 
 Suggested instruction for your agents:
 
-> When the change is ready, call `request_review` with a title, a `label` (the ticket key), a brief of what changed, a checklist of concrete things to verify in the running app, and the `app_url` to start from. Then call `wait_for_review` until it returns a verdict. If changes are requested, address the notes and pointed-at elements, then call `request_review` again with the **same label** so the reviewer keeps the same window.
+> When the change is ready, call `request_review` with a title, a `label` (the ticket id), a `title` that is only the summary (no ticket id, no round number), a brief of what changed, a checklist of concrete things to verify in the running app, and the `app_url` to start from. Then call `wait_for_review` until it returns a verdict. If changes are requested, address the notes and pointed-at elements, then call `request_review` again with the **same label** so the reviewer keeps the same window.
 
 CLI equivalent for agents without MCP:
 

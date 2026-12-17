@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Reviews</title>
+  <title>Tasklist</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/favicon.ico" sizes="48x48">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/markdown.js"></script>
   <style>
     header { padding: 14px 16px; display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--surface); }
     header h1 { font-size: 16px; }
@@ -56,9 +57,9 @@
         const card = document.createElement('div');
         card.className = `card${r.status === 'pending' ? '' : ' done'}`;
         card.innerHTML = `
-          <div class="row"><span class="name">${esc(r.title)}</span><span class="status ${r.status}">${STATUS[r.status]}</span></div>
+          <div class="row"><span class="name">${md.inline(r.summary)}</span><span class="status ${r.status}">${STATUS[r.status]}</span></div>
           <div class="row">
-            <span class="meta">${r.label ? `<span class="chip">${esc(r.label)}</span>` : ''}${r.round > 1 ? `<span class="chip">Round ${r.round}</span>` : ''}<span>${r.checked}/${r.total} checked</span><span>${ago(r.updatedAt)}</span></span>
+            <span class="meta">${r.ticket ? `<span class="chip">${esc(r.ticket)}</span>` : ''}${r.round > 1 ? `<span class="chip">Round ${r.round}</span>` : ''}<span>${r.checked}/${r.total} checked</span><span>${ago(r.updatedAt)}</span></span>
             <span><button class="small" data-open>Open</button> <button class="small link" data-delete>Delete</button></span>
           </div>`;
         card.querySelector('[data-open]').onclick = () => call('POST', `/api/reviews/${r.id}/open`);

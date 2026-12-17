@@ -31,6 +31,26 @@ const env = {
   REVIEW_AUTO_UPDATE: '0', // never reach out to GitHub from the e2e run
 };
 
+const statusOf = async (method, route, body) =>
+  (await fetch(hub + route, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined })).status;
+
+/** Evaluate expressions inside a page of the review profile (the review window), over its own CDP connection. */
+async function openPage(target) {
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r) => ws.addEventListener('open', r, { once: true }));
+  const waiting = new Map();
+  ws.addEventListener('message', (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m); });
+  let n = 1;
+  return {
+    evaluate: (expression) => new Promise((resolve) => {
+      const i = n++;
+      waiting.set(i, (m) => resolve(m.result?.result?.value));
+      ws.send(JSON.stringify({ id: i, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+    }),
+    close: () => ws.close(),
+  };
+}
+
 const api = async (method, route, body) => {
   const res = await fetch(hub + route, {
     method,
@@ -83,9 +103,9 @@ try {
   const { id } = await api('POST', '/api/reviews', {
     title: 'ES-1 Save button',
     label: 'ES-1',
-    brief: 'Check the **save** flow',
+    brief: 'Check the **save** flow\n\n1. Open the page\n   - then click `Save`\n2. <img src=x onerror="window.__pwned=1">\n\n| a | b |\n|---|---|\n| 1 | 2 |',
     app_url: `http://127.0.0.1:${APP_PORT}/`,
-    checklist: ['Button is visible', 'Button saves'],
+    checklist: ['Button is visible', 'Apply the same remarks for the **\'aucune modification\'** and *actions* buttons'],
   });
   const review = await until('session attached', async () => {
     const r = await api('GET', `/api/reviews/${id}`);
@@ -98,6 +118,40 @@ try {
   assert.ok(targets.some((t) => t.url === `${hub}/review/${id}`), 'review window missing');
   const appTarget = targets.find((t) => t.url.startsWith(`http://127.0.0.1:${APP_PORT}`));
   assert.ok(appTarget, 'app tab missing');
+
+  step('markdown: brief and checklist render as formatted text, and raw HTML stays inert');
+  const reviewTarget = targets.find((t) => t.url === `${hub}/review/${id}`);
+  const viewer = await openPage(reviewTarget);
+  const rendered = JSON.parse(await until('review page rendered', async () => {
+    const value = await viewer.evaluate(`document.querySelectorAll('.item .text').length === 2 ? JSON.stringify({
+      strong: [...document.querySelectorAll('.item .text strong')].map((e) => e.textContent),
+      em: [...document.querySelectorAll('.item .text em')].map((e) => e.textContent),
+      literal: document.querySelector('.item:nth-child(2) .text').textContent,
+      briefStrong: document.querySelector('#brief strong')?.textContent,
+      listItems: document.querySelectorAll('#brief ol > li').length,
+      nested: document.querySelectorAll('#brief ol > li > ul > li code').length,
+      table: document.querySelectorAll('#brief table td').length,
+      injected: document.querySelectorAll('#brief img').length,
+      pwned: window.__pwned === 1,
+      windowTitle: document.title,
+      heading: document.getElementById('title').textContent,
+      chip: document.getElementById('label').textContent,
+    }) : null`);
+    return value;
+  }));
+  assert.deepEqual(rendered.strong, ["'aucune modification'"], 'bold item text');
+  assert.deepEqual(rendered.em, ['actions']);
+  assert.ok(!rendered.literal.includes('*'), 'no literal asterisks left');
+  assert.equal(rendered.briefStrong, 'save');
+  assert.equal(rendered.listItems, 2, 'ordered list');
+  assert.equal(rendered.nested, 1, 'nested bullet with code');
+  assert.equal(rendered.table, 2, 'table');
+  assert.equal(rendered.injected, 0, 'raw <img> in the brief is shown as text');
+  assert.equal(rendered.pwned, false);
+  assert.equal(rendered.windowTitle, 'Tasklist - ES-1 - Save button', 'window name: ticket id once');
+  assert.equal(rendered.heading, 'Save button', 'the heading drops the duplicated ticket id');
+  assert.equal(rendered.chip, 'ES-1');
+  viewer.close();
 
   step('picking: synthetic click annotates the item');
   await api('POST', `/api/reviews/${id}/pick`, { itemId: itemA.id });
@@ -175,6 +229,30 @@ try {
   assert.equal(result.items[0].annotations[0].selector, '#save');
   assert.match(result.summary, /Changes requested/);
 
+  step('after a verdict nothing can be changed, in the window or through the API, until it is reopened');
+  const locked = await openPage(targets.find((t) => t.url === `${hub}/review/${id}`));
+  const stillEditable = await until('window locked', async () => {
+    const left = await locked.evaluate(`JSON.stringify({
+      editable: [...document.querySelectorAll('#main input:not(:disabled), #main button:not(:disabled), #main textarea:not([readonly])')].map((e) => e.id || e.dataset.pick || e.dataset.shot || e.dataset.note || e.className || e.tagName),
+      buttons: ['ok', 'changes', 'pickGeneral', 'shotGeneral'].filter((b) => !document.getElementById(b).disabled),
+      banner: document.getElementById('banner').textContent,
+    })`);
+    const state = JSON.parse(left);
+    return state.banner.includes('Waiting for the next round') && state;
+  });
+  assert.deepEqual(stillEditable.editable, [], 'every control in the page is disabled or read-only');
+  assert.deepEqual(stillEditable.buttons, []);
+  locked.close();
+  assert.equal(await statusOf('PATCH', `/api/reviews/${id}`, { notes: 'sneaky edit' }), 409);
+  assert.equal(await statusOf('POST', `/api/reviews/${id}/pick`, {}), 409);
+  assert.equal(await statusOf('POST', `/api/reviews/${id}/screenshot`, {}), 409);
+  const annotationId = (await api('GET', `/api/reviews/${id}`)).annotations[0].id;
+  assert.equal(await statusOf('DELETE', `/api/reviews/${id}/annotations/${annotationId}`), 409);
+  assert.equal((await api('GET', `/api/reviews/${id}/result`)).notes, 'Looks off on hover', 'what the agent reads did not change');
+  await api('POST', `/api/reviews/${id}/reopen`, {});
+  assert.equal(await statusOf('PATCH', `/api/reviews/${id}`, { notes: 'Looks off on hover' }), 200, 'editable again after Reopen');
+  await api('POST', `/api/reviews/${id}/verdict`, { status: 'changes_requested' });
+
   step('round 2 with the same label reuses the window and the app tab');
   const listTargets = async () => (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json()).filter((t) => t.type === 'page');
   const round2 = await api('POST', '/api/reviews', {
@@ -203,6 +281,8 @@ try {
   assert.equal(superseded.done, true, 'an agent waiting on round 2 is released');
   assert.equal((await api('GET', `/api/reviews/${round3.id}`)).history.length, 2);
   assert.equal((await api('POST', '/api/reviews', { title: 'Other work', checklist: ['y'], open: false })).round, 1, 'no label: its own thread');
+  assert.equal((await api('POST', '/api/reviews', { title: 'ES-1 - no label given', checklist: ['z'], open: false })).round, 4, 'the ticket id a title starts with joins the thread');
+  assert.equal((await api('POST', '/api/reviews', { title: 'Something else', label: 'es-1', checklist: ['z'], open: false })).round, 5, 'labels match ignoring case');
 
   step('reviews survive a daemon restart');
   daemon.kill();

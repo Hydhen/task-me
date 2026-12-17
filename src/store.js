@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
+import { ticketKey } from './titles.js';
 
 const newId = (prefix) => `${prefix}${randomBytes(3).toString('hex')}`;
 const reviewFile = (id) => path.join(config.reviewsDir, id, 'review.json');
@@ -33,13 +34,14 @@ export function save(review) {
 }
 
 /**
- * Rounds of the same piece of work share a thread, named by `thread` or else the label (a ticket key).
- * A review with neither is a thread of its own.
+ * Rounds of the same piece of work share a thread, named by `thread`, else the label, else the ticket key the title
+ * starts with (so an agent that forgets the label still gets its window reused). Matching ignores case.
+ * A review with none of these is a thread of its own.
  */
 export function create({ title, label = '', brief = '', appUrl = '', checklist = [], thread = '' }) {
   if (!title) throw new HttpError(400, 'title is required');
   const now = new Date().toISOString();
-  const threadKey = String(thread || label || '').trim();
+  const threadKey = String(thread || label || ticketKey(title) || '').trim();
   const previous = threadKey ? threadOf({ threadId: threadKey }).at(-1) : null;
   const id = newId('r-');
   const review = {
@@ -71,7 +73,8 @@ export function create({ title, label = '', brief = '', appUrl = '', checklist =
 
 /** All rounds of a thread, oldest first. */
 export function threadOf(review) {
-  return [...reviews.values()].filter((r) => r.threadId === review.threadId).sort((a, b) => a.round - b.round);
+  const key = String(review.threadId).toLowerCase();
+  return [...reviews.values()].filter((r) => String(r.threadId).toLowerCase() === key).sort((a, b) => a.round - b.round);
 }
 
 export function successorOf(review) {
@@ -102,8 +105,14 @@ export function remove(id) {
   events.emit('change', { id, removed: true });
 }
 
+/** Once a verdict is sent the human can no longer change the review (the agent may be reading it), until they reopen it. */
+export function assertEditable(review) {
+  if (review.status !== 'pending') throw new HttpError(409, 'This review was already sent to the agent. Reopen it to change it.');
+}
+
 /** Apply the fields a human may edit from the review UI. */
 export function patch(review, body) {
+  assertEditable(review);
   if (typeof body.notes === 'string') review.notes = body.notes;
   for (const edit of body.items ?? []) {
     const item = review.items.find((i) => i.id === edit.id);
@@ -149,6 +158,7 @@ export function addAnnotation(review, annotation, pngBase64) {
 }
 
 export function removeAnnotation(review, annotationId) {
+  assertEditable(review);
   const index = review.annotations.findIndex((a) => a.id === annotationId);
   if (index === -1) throw new HttpError(404, `No annotation ${annotationId}`);
   const [gone] = review.annotations.splice(index, 1);

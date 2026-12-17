@@ -93,6 +93,7 @@ async function focusReviewWindow(review) {
 
 /** Start DevTools element picking in the app tab; the annotation lands on the review when the user clicks. */
 export async function startPick(review, itemId) {
+  store.assertEditable(review);
   if (itemId && !review.items.some((i) => i.id === itemId)) throw new store.HttpError(404, `No item ${itemId}`);
   if (picks.has(review.id)) throw new store.HttpError(409, 'Already picking an element');
   lastErrors.delete(review.id);
@@ -125,6 +126,7 @@ export function cancelPick(review) {
 }
 
 export async function takeScreenshot(review, itemId) {
+  store.assertEditable(review);
   const session = await ensureSession(review);
   const [png, info] = await Promise.all([session.screenshot(), session.pageInfo()]);
   return store.addAnnotation(review, { kind: 'screenshot', itemId: itemId ?? null, url: info.url, title: info.title }, png);

@@ -26,41 +26,13 @@ async function api(method, path, body) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/* Tiny markdown: fenced code, headings, bullet lists, inline code/bold/links. Input is escaped first. */
-function markdown(src) {
-  const inline = (t) =>
-    t
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
-  return src
-    .split('```')
-    .map((chunk, i) => {
-      if (i % 2) return `<pre><code>${esc(chunk.replace(/^[\w-]*\n/, '').replace(/\n$/, ''))}</code></pre>`;
-      let html = '';
-      let inList = false;
-      for (const line of esc(chunk).split('\n')) {
-        const li = line.match(/^\s*[-*]\s+(.*)/);
-        const h = line.match(/^#{1,4}\s+(.*)/);
-        if (li && !inList) html += '<ul>';
-        if (!li && inList) html += '</ul>';
-        inList = Boolean(li);
-        if (li) html += `<li>${inline(li[1])}</li>`;
-        else if (h) html += `<h3>${inline(h[1])}</h3>`;
-        else if (line.trim()) html += `<p>${inline(line)}</p>`;
-      }
-      return html + (inList ? '</ul>' : '');
-    })
-    .join('');
-}
-
 /* ---------- build ---------- */
 
 function buildItem(item) {
   const li = document.createElement('li');
   li.className = 'item';
   li.innerHTML = `
-    <label><input type="checkbox"><span class="text">${esc(item.text)}</span></label>
+    <label><input type="checkbox"><span class="text">${md.inline(item.text)}</span></label>
     <div class="tools">
       <button class="icon" data-pick title="Point at an element in the app" aria-label="Point at an element in the app">${ICON.pick}</button>
       <button class="icon" data-shot title="Screenshot the app tab" aria-label="Screenshot the app tab">${ICON.shot}</button>
@@ -94,10 +66,12 @@ function buildItem(item) {
 }
 
 function build() {
-  document.title = `${review.label ? `${review.label} · ` : ''}${review.title}`;
-  $('#title').textContent = review.title;
-  $('#label').hidden = !review.label;
-  $('#label').textContent = review.label;
+  const plain = document.createElement('span');
+  plain.innerHTML = md.inline(review.summary);
+  document.title = ['Tasklist', review.ticket, plain.textContent].filter(Boolean).join(' - ');
+  $('#title').innerHTML = md.inline(review.summary);
+  $('#label').hidden = !review.ticket;
+  $('#label').textContent = review.ticket;
   $('#round').hidden = review.round < 2;
   $('#round').textContent = `Round ${review.round}`;
   buildHistory();
@@ -106,7 +80,7 @@ function build() {
     $('#app').href = review.appUrl;
   }
   $('#briefSection').hidden = !review.brief;
-  $('#brief').innerHTML = markdown(review.brief);
+  $('#brief').innerHTML = md.block(review.brief);
   $('#items').append(...review.items.map(buildItem));
   $('#notes').value = review.notes;
   $('#notes').oninput = changed;
@@ -127,7 +101,7 @@ function buildHistory() {
       <div class="past">
         <strong>Round ${h.round}</strong> <span class="status ${h.status}">${STATUS[h.status]}</span>
         ${h.notes ? `<p>${esc(h.notes)}</p>` : ''}
-        ${h.items.length ? `<ul>${h.items.map((i) => `<li>${i.checked ? '' : '(not checked) '}${esc(i.text)}${i.note ? ` - ${esc(i.note)}` : ''}</li>`).join('')}</ul>` : ''}
+        ${h.items.length ? `<ul>${h.items.map((i) => `<li>${i.checked ? '' : '(not checked) '}${md.inline(i.text)}${i.note ? ` - ${esc(i.note)}` : ''}</li>`).join('')}</ul>` : ''}
       </div>`)
     .join('');
 }
@@ -252,8 +226,15 @@ function render() {
 
   $('#status').textContent = STATUS[review.status];
   $('#status').className = `status ${review.status}`;
-  $('#main').classList.toggle('readonly', !pending);
-  $('#ok').disabled = $('#changes').disabled = !pending;
+  const locked = !pending; // a verdict was sent (or the round was replaced): nothing may change while the agent reads it
+  $('#main').classList.toggle('readonly', locked);
+  $('#ok').disabled = $('#changes').disabled = locked;
+  $('#notes').readOnly = locked;
+  for (const e of itemEls.values()) {
+    e.check.disabled = locked;
+    e.note.readOnly = locked;
+    e.noteBtn.disabled = locked;
+  }
   $('#globalTools').hidden = !review.appUrl;
 
   const busy = Boolean(rt.picking);
@@ -268,6 +249,7 @@ function render() {
   const general = review.annotations.filter((a) => !a.itemId);
   $('#generalSection').hidden = !general.length;
   renderAnnotations($('#generalAnns'), general);
+  for (const remove of document.querySelectorAll('.ann .x')) remove.disabled = locked;
 
   $('#consoleSummary').textContent = `Browser console (${review.console.length})`;
   const lines = review.console.slice(-30).reverse();

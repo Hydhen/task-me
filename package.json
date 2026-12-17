@@ -12,7 +12,7 @@
   },
   "scripts": {
     "daemon": "node src/cli.js daemon",
-    "test": "node test/e2e.mjs",
+    "test": "node test/markdown.mjs && node test/titles.mjs && node test/e2e.mjs",
     "test:update": "node test/update.mjs",
     "build": "node scripts/build.mjs",
     "changeset": "changeset",
