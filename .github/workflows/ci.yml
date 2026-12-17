@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # Windows: the product is a Windows exe, and the runner ships with Edge, which the tests drive over CDP.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      - name: Tests from source
+        run: npm test
+
+      - name: Build the executable
+        run: npm run build
+
+      - name: Same tests against the executable
+        run: npm test
+        env:
+          REVIEW_EXE: build/review-hub.exe
+
+      # Builds two versions and checks the self-update (signature, swap, daemon restart) against a fake release feed
+      - name: Self-update
+        run: npm run test:update

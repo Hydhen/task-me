@@ -1,0 +1,79 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1c2026;
+  --muted: #667085;
+  --line: #dfe3e8;
+  --accent: #0a6cff;
+  --accent-text: #ffffff;
+  --ok: #15803d;
+  --ok-bg: #dcfce7;
+  --warn: #b45309;
+  --warn-bg: #fef3c7;
+  --bad: #b91c1c;
+  --bad-bg: #fee2e2;
+  --radius: 8px;
+  font: 14px/1.5 'Segoe UI', system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c;
+    --surface: #1d2127;
+    --text: #e6e9ee;
+    --muted: #98a2b3;
+    --line: #2d333b;
+    --accent: #4c9aff;
+    --accent-text: #0b1220;
+    --ok: #4ade80;
+    --ok-bg: #12301f;
+    --warn: #fbbf24;
+    --warn-bg: #3a2a0c;
+    --bad: #f87171;
+    --bad-bg: #3b1616;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+h1, h2 { margin: 0; }
+h2 { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+code, pre { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
+a { color: var(--accent); }
+
+button {
+  font: inherit;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+button.small { padding: 2px 8px; font-size: 12px; }
+button.link { border: 0; background: none; color: var(--accent); padding: 0 4px; }
+
+textarea {
+  width: 100%;
+  min-height: 90px;
+  resize: vertical;
+  font: inherit;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+.chip { font-size: 11px; padding: 1px 8px; border-radius: 99px; background: var(--line); color: var(--muted); white-space: nowrap; }
+.status { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; white-space: nowrap; }
+.status.pending { background: var(--warn-bg); color: var(--warn); }
+.status.reviewed { background: var(--ok-bg); color: var(--ok); }
+.status.changes_requested { background: var(--bad-bg); color: var(--bad); }
+.muted { color: var(--muted); }

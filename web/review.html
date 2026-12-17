@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    body { padding-bottom: 70px; }
+    header { position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+    .head-main { min-width: 0; }
+    header h1 { font-size: 16px; line-height: 1.3; }
+    .title-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .meta { margin-top: 6px; display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+    #banner { margin: 12px 16px 0; padding: 8px 12px; border-radius: var(--radius); display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+    #banner.info { background: var(--warn-bg); color: var(--warn); }
+    #banner.error { background: var(--bad-bg); color: var(--bad); }
+    #banner.done { background: var(--ok-bg); color: var(--ok); }
+    main { padding: 4px 16px 16px; }
+    section { margin-top: 18px; }
+    .prose { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 14px; }
+    .prose h3, .prose h4 { margin: 12px 0 4px; font-size: 14px; }
+    .prose p { margin: 8px 0; }
+    .prose ul { margin: 8px 0; padding-left: 20px; }
+    .prose pre { background: var(--bg); padding: 8px; border-radius: 6px; overflow-x: auto; }
+    .prose code { background: var(--bg); padding: 0 4px; border-radius: 4px; }
+    .prose pre code { padding: 0; background: none; }
+    ul.items { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .item { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; }
+    .item.checked { border-color: var(--ok); }
+    .item label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; padding-right: 100px; }
+    .item input[type=checkbox] { margin-top: 4px; width: 16px; height: 16px; flex: none; }
+    .item.checked .text { color: var(--muted); text-decoration: line-through; }
+    .tools { display: flex; gap: 2px; flex: none; }
+    .item .tools { position: absolute; top: 5px; right: 6px; }
+    button.icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+    button.icon:hover:not(:disabled) { background: var(--bg); color: var(--text); }
+    button.icon.active { background: var(--accent); color: var(--accent-text); }
+    button.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .item textarea { min-height: 54px; margin: 8px 0 0 26px; width: calc(100% - 26px); }
+    .anns { display: grid; gap: 6px; margin: 8px 0 0 26px; }
+    .anns.general { margin-left: 0; }
+    .anns:empty { display: none; }
+    .ann { margin: 0; display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; border: 1px solid var(--line); border-radius: 6px; padding: 6px; background: var(--bg); }
+    .ann img { width: 96px; max-height: 72px; object-fit: contain; background: repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 12px 12px; border-radius: 4px; }
+    .ann figcaption { font-size: 12px; min-width: 0; }
+    .ann code { display: block; word-break: break-all; }
+    .ann .x { float: right; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+    #console { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+    #console li { padding: 4px 8px; border-radius: 6px; background: var(--surface); border-left: 3px solid var(--warn); word-break: break-word; }
+    #console li.error, #console li.exception { border-color: var(--bad); }
+    footer { position: fixed; inset: auto 0 0 0; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+    footer .hint { margin-right: auto; font-size: 12px; color: var(--muted); }
+    .readonly textarea, .readonly input[type=checkbox] { pointer-events: none; opacity: 0.7; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="head-main">
+      <div class="title-row"><h1 id="title">Loading…</h1><span id="label" class="chip" hidden></span></div>
+      <div class="meta"><span id="status" class="status"></span><span id="progress"></span><a id="app" target="_blank" rel="noreferrer"></a></div>
+    </div>
+    <div class="tools" id="globalTools" hidden>
+      <button class="icon" id="pickGeneral" title="Point at an element in the app" aria-label="Point at an element in the app"></button>
+      <button class="icon" id="shotGeneral" title="Screenshot the app tab" aria-label="Screenshot the app tab"></button>
+    </div>
+  </header>
+  <div id="banner" hidden></div>
+  <main id="main">
+    <section id="briefSection"><h2>Brief</h2><div id="brief" class="prose"></div></section>
+    <section><h2>Checklist</h2><ul id="items" class="items"></ul></section>
+    <section id="generalSection" hidden>
+      <h2>Pointers</h2>
+      <div id="generalAnns" class="anns general"></div>
+    </section>
+    <section><h2>Notes</h2><textarea id="notes" placeholder="Anything the agent should know…"></textarea></section>
+    <section><details id="consoleBox"><summary id="consoleSummary">Browser console</summary><ul id="console"></ul></details></section>
+  </main>
+  <footer>
+    <span class="hint" id="hint"></span>
+    <button id="changes">Changes requested</button>
+    <button id="ok" class="primary">Ok - reviewed</button>
+  </footer>
+  <script src="/static/review.js"></script>
+</body>
+</html>

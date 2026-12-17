@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reviews</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    header { padding: 14px 16px; display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--surface); }
+    header h1 { font-size: 16px; }
+    main { padding: 12px; display: grid; gap: 8px; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; }
+    .card.done { opacity: 0.65; }
+    .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+    .card .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+    .meta { font-size: 12px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
+    .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+    #health { font-size: 12px; }
+    #update { margin: 12px 12px 0; padding: 8px 12px; border-radius: var(--radius); background: var(--ok-bg); color: var(--ok); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+  <header><h1>Reviews</h1><span id="health" class="muted"></span></header>
+  <div id="update" hidden></div>
+  <main id="list"></main>
+  <script>
+    const list = document.getElementById('list');
+    const health = document.getElementById('health');
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const STATUS = { pending: 'Pending', reviewed: 'Reviewed', changes_requested: 'Changes requested' };
+    const ago = (iso) => {
+      const m = Math.round((Date.now() - new Date(iso)) / 60000);
+      return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+    };
+
+    async function call(method, url) {
+      const res = await fetch(url, { method });
+      if (!res.ok) alert((await res.json()).error);
+      refresh();
+    }
+
+    async function refresh() {
+      const [reviews, h] = await Promise.all([fetch('/api/reviews').then((r) => r.json()), fetch('/api/health').then((r) => r.json())]);
+      health.textContent = `${h.cdp ? 'Edge debug port connected' : 'Edge not started yet'} · v${h.version}`;
+      const banner = document.getElementById('update');
+      banner.hidden = !h.update?.ready;
+      if (h.update?.ready) {
+        banner.innerHTML = `<span>Version <strong>${esc(h.update.ready)}</strong> is installed. Restart the hub to use it.</span><button class="small" id="restart">Restart</button>`;
+        document.getElementById('restart').onclick = () => fetch('/api/restart', { method: 'POST' }).then(() => setTimeout(refresh, 1500));
+      }
+      reviews.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.createdAt.localeCompare(a.createdAt));
+      list.innerHTML = reviews.length ? '' : '<div class="empty">No reviews yet. They show up here when an agent asks for one.</div>';
+      for (const r of reviews) {
+        const card = document.createElement('div');
+        card.className = `card${r.status === 'pending' ? '' : ' done'}`;
+        card.innerHTML = `
+          <div class="row"><span class="name">${esc(r.title)}</span><span class="status ${r.status}">${STATUS[r.status]}</span></div>
+          <div class="row">
+            <span class="meta">${r.label ? `<span class="chip">${esc(r.label)}</span>` : ''}<span>${r.checked}/${r.total} checked</span><span>${ago(r.updatedAt)}</span></span>
+            <span><button class="small" data-open>Open</button> <button class="small link" data-delete>Delete</button></span>
+          </div>`;
+        card.querySelector('[data-open]').onclick = () => call('POST', `/api/reviews/${r.id}/open`);
+        card.querySelector('[data-delete]').onclick = () => confirm(`Delete "${r.title}"?`) && call('DELETE', `/api/reviews/${r.id}`);
+        list.append(card);
+      }
+    }
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>

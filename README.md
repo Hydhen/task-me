@@ -1,0 +1,115 @@
+# task-me: review hub
+
+Agents hand you a brief and a checklist. You review in a detached Edge window, point at things with DevTools, and the agent gets your verdict.
+
+```
+agent ──MCP / CLI──▶  daemon (127.0.0.1:4780)  ◀── review window (msedge --app)
+                          │  stores reviews on disk
+                          └──CDP (127.0.0.1:9223)──▶  Edge "review" profile ── app tab you inspect
+```
+
+- Each review is its own `--app` window (no tabs or address bar) titled with the ticket label. Run as many as you like.
+- The inbox (`review-hub inbox`) lists every review, pending first, and reopens any window.
+- **Pick element** (crosshair icon) enters DevTools inspect mode in the app tab. You click, and the review gets the selector, HTML, computed styles, Angular component name (dev builds) and a cropped screenshot, attached to the checklist item.
+- Console errors, exceptions and failed requests from the app tab are recorded and returned with the verdict.
+- Notes and checkboxes autosave, so closing a window loses nothing.
+- The hub never starts your app. The agent passes the running app's address as `app_url`.
+
+## Install (Windows)
+
+Download `review-hub-win-x64.exe` from the [latest release](https://github.com/Hydhen/task-me/releases/latest) and run it once from a terminal:
+
+```powershell
+.\review-hub-win-x64.exe install
+```
+
+It copies itself to `%LOCALAPPDATA%\review-hub\review-hub.exe` and registers it with Claude Code (user scope) as the `review-hub` MCP server. Start a new Claude Code session to use it. Add `--no-register` to skip the registration; the command it would have run is `claude mcp add --scope user review-hub -- "%LOCALAPPDATA%\review-hub\review-hub.exe" mcp`.
+
+The executable isn't Authenticode-signed, so Windows SmartScreen may warn about an unknown publisher on the first run: **More info**, then **Run anyway**. Corporate antivirus occasionally flags unsigned single-file executables; the build is reproducible from this repository.
+
+Needs Microsoft Edge. Nothing else: the Node runtime is inside the executable.
+
+## Updates
+
+The daemon checks the latest GitHub release when it starts and every 6 hours. When there is a newer version it downloads `review-hub-win-x64.exe` and its signature, and installs it only if all of these hold:
+
+1. the Ed25519 signature matches the public key baked into the running build (`scripts/update-public-key.pem`),
+2. the downloaded build starts and reports the expected version,
+3. the version is newer than the running one.
+
+The old executable is renamed aside (a running `.exe` can be renamed, not overwritten) and the new one takes its place. If no review is waiting on you, the daemon then exits and the next agent call starts the new version; otherwise the inbox shows an "installed, restart" banner. Reviews and the Edge profile live in `%LOCALAPPDATA%\review-hub\data` and are untouched by updates.
+
+```powershell
+review-hub update          # check and install now
+review-hub version
+```
+
+Set `REVIEW_AUTO_UPDATE=0` to turn the background check off. For a private repository, set `REVIEW_UPDATE_TOKEN` to a token with read access.
+
+## Agent interface
+
+MCP tools: `request_review`, `wait_for_review`, `get_review`, `list_reviews`.
+
+`request_review` returns an id immediately. `wait_for_review` blocks up to `timeout_seconds` (default 120, max 600) and returns `status: pending` if you are still reviewing, so the agent calls it again.
+
+Suggested instruction for your agents:
+
+> When the change is ready, call `request_review` with a title, a brief of what changed, a checklist of concrete things to verify in the running app, and the `app_url` to start from. Then call `wait_for_review` until it returns a verdict. If changes are requested, address the notes and pointed-at elements, then request a new review.
+
+CLI equivalent for agents without MCP:
+
+```powershell
+review-hub open spec.json   # { "title", "brief", "checklist": [...], "app_url", "label" } -> {"id","url"}
+review-hub wait <id> 300    # blocks; exit code 0 = verdict, 2 = still pending
+review-hub get <id> --summary
+review-hub list
+```
+
+Verdicts: `reviewed` (the "Ok - reviewed" button) or `changes_requested`. Screenshots are PNG files under `<data>/reviews/<id>/shots/`; their absolute paths are in the result, and MCP returns them as images too.
+
+## Configuration (environment variables)
+
+| Variable | Default | |
+|---|---|---|
+| `REVIEW_PORT` | 4780 | daemon port |
+| `REVIEW_CDP_PORT` | 9223 | Edge remote-debugging port |
+| `REVIEW_DATA_DIR` | `%LOCALAPPDATA%\review-hub\data` (exe), `./data` (source) | reviews, screenshots, Edge profile |
+| `REVIEW_EDGE_PATH` | auto-detected | path to `msedge.exe` |
+| `REVIEW_HEADLESS` | off | `1` runs Edge headless (used by the tests) |
+| `REVIEW_AUTO_UPDATE` | on | `0` disables the background update check |
+| `REVIEW_UPDATE_TOKEN` | none | GitHub token, only for a private repository |
+
+## Security notes
+
+- Reviews run in a dedicated Edge profile because Chromium refuses `--remote-debugging-port` on the default one. The debug port gives any local process full control of that profile. It is bound to 127.0.0.1 and only that profile is exposed, so don't browse with it.
+- The daemon rejects requests with an unexpected `Host` (DNS rebinding) or foreign `Origin` (other websites).
+- Updates are verified with an Ed25519 signature, so a compromised release page alone can't push code to installed copies. The private key lives only in the `UPDATE_SIGNING_KEY` GitHub secret.
+
+## Development
+
+Needs Node 22+ and Edge.
+
+```powershell
+npm install
+node src/cli.js <command>     # same commands as the exe, from source
+claude mcp add --scope user review-hub -- node C:/dev/task-me/src/cli.js mcp
+npm test                      # real headless Edge against a fixture app (also: REVIEW_EXE=build/review-hub.exe npm test)
+npm run build                 # build/review-hub.exe
+npm run test:update           # builds 0.1.0 and 0.2.0 and exercises self-update against a fake release feed (~1 min)
+```
+
+## Releasing
+
+Same flow as Tracket. Work lands on `develop` through pull requests, each with a changeset (`npm run changeset`, see `.changeset/README.md`). To ship, push `develop` to `release` (fast-forward). The Release workflow then:
+
+1. gathers the changesets into `CHANGELOG.md` and raises the version,
+2. merges that commit back into `develop`,
+3. runs the tests, builds `review-hub-win-x64.exe`, signs it, publishes release `v<version>`, and re-downloads the assets to check the signature.
+
+Installed copies pick it up on their next check.
+
+### One-time setup
+
+1. Create the GitHub repository (`package.json` and `.changeset/config.json` assume `Hydhen/task-me`; change both if it differs) with `develop` and `release` branches.
+2. The signing key pair already exists: the public key is committed in `scripts/update-public-key.pem`, the private key is in `~\.review-hub-signing\update-private-key.pem`. Add the private key's contents as the repository secret `UPDATE_SIGNING_KEY`, then keep the file in a password manager and delete it from disk. **Losing or replacing the key strands every installed copy**, because they only trust updates signed by the key they were built with.
+3. Allow GitHub Actions to create releases and push to branches (Settings > Actions > General > Workflow permissions: read and write).

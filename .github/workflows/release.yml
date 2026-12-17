@@ -1,0 +1,245 @@
+name: Release
+
+# develop is where the work lands: a pull request per change, each with a changeset (see .changeset/README.md).
+# release is production. Pushing to it (fast-forward it to develop) ships everything develop has gathered:
+#
+#   1. version:      the changesets are gathered into CHANGELOG.md and the version is raised in package.json
+#                    (and package-lock.json). That is committed to release.
+#   2. sync-develop: that commit is merged back into develop, so its changesets aren't gathered a second time.
+#   3. build:        the executable is built, signed and published as v<version>.
+#
+# Installed copies find the release by themselves (they poll the latest release) and only accept an executable
+# signed with the private key held in the UPDATE_SIGNING_KEY secret.
+#
+# A push that leaves the version as it is (already tagged) releases nothing. Run the workflow by hand from the
+# Actions tab, on the release branch, to build a version whose build failed.
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Gather the changesets
+    # A manual run can pick any branch: only release ships
+    if: github.ref_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      version: ${{ steps.commit.outputs.version }}
+      bumped: ${{ steps.commit.outputs.bumped }}
+    steps:
+      # The branch itself, not the commit that started the run: a re-run must see the version commit made by the first
+      - uses: actions/checkout@v7
+        with:
+          ref: release
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      - id: commit
+        env:
+          # Lets the changelog link each entry to its pull request
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          # `changeset version` fails when there is nothing to gather, so only ask it when a changeset is waiting
+          if [ -n "$(find .changeset -maxdepth 1 -name '*.md' ! -name README.md)" ]; then
+            npm run version-packages
+          fi
+
+          version="$(node -p "require('./package.json').version")"
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            # Changesets that say "no release note" are gathered too, without a new version
+            if git diff --cached --quiet -- package.json; then
+              git commit -m "Gather the changesets that need no release note"
+            else
+              git commit -m "Release v$version"
+            fi
+            # Not rejected unless someone pushed to release since this run began: then run it again
+            git push origin HEAD:release
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No changeset to gather: the version stays $version."
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  sync-develop:
+    name: Bring the version back to develop
+    needs: version
+    if: needs.version.outputs.bumped == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+
+      - name: Merge release into develop
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # develop may have moved while this ran: take it as it is now, merge again, and retry the push
+          for attempt in 1 2 3; do
+            git fetch origin develop release
+            git reset --hard origin/develop
+            if ! git merge --no-ff origin/release -m "Bring release v$VERSION back into develop"; then
+              git merge --abort
+              echo "::error::release v$VERSION doesn't merge into develop cleanly. Merge release into develop by hand: until then the next release would gather these changesets again."
+              exit 1
+            fi
+            git push origin HEAD:develop && exit 0
+          done
+          echo "::error::develop keeps moving: merge release into it by hand."
+          exit 1
+
+  check:
+    name: Is there a version to release?
+    needs: version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::v$version is already released. Add a changeset to develop to ship something new."
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::v$version has not been released yet: building it."
+          fi
+
+  build:
+    name: Build and publish v${{ needs.check.outputs.version }}
+    needs: [version, check]
+    if: needs.check.outputs.release == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The version commit, which has the new version and the changelog
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      # Nothing is released that doesn't pass what CI checks
+      - run: npm test
+      - run: npm run build
+      - run: npm test
+        env:
+          REVIEW_EXE: build/review-hub.exe
+      - run: npm run test:update
+
+      # The asset name is what installed copies look for. The signature covers exactly these bytes.
+      - name: Sign
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          cp build/review-hub.exe build/review-hub-win-x64.exe
+          node scripts/sign.mjs build/review-hub-win-x64.exe
+
+      - name: Write the release notes
+        shell: bash
+        run: |
+          cat > install.md <<'EOF'
+          ## Install
+
+          Download **review-hub-win-x64.exe** below, then run it once from a terminal:
+
+          ```
+          review-hub-win-x64.exe install
+          ```
+
+          That copies it to `%LOCALAPPDATA%\review-hub` and registers it with Claude Code as the `review-hub` MCP server.
+          Start a new Claude Code session to use it. Windows only.
+
+          The executable isn't code-signed yet, so Windows SmartScreen may warn about an unknown publisher:
+          choose **More info**, then **Run anyway**. Updates are signed and verified by the hub itself.
+
+          Already installed? It updates itself.
+
+          EOF
+          # What changed: the changesets of this version, gathered in CHANGELOG.md by the version job
+          changes=""
+          if [ -f CHANGELOG.md ]; then
+            changes="$(tr -d '\r' < CHANGELOG.md | awk -v v="$VERSION" '$0 == "## " v { found = 1; next } /^## / { found = 0 } found' \
+              | sed -e 's/^### Major Changes$/### Breaking changes/' -e 's/^### Minor Changes$/### New/' -e 's/^### Patch Changes$/### Fixes/')"
+          fi
+          if [ -n "$(echo "$changes" | tr -d '[:space:]')" ]; then
+            { cat install.md; echo "## What's changed"; echo; echo "$changes"; } > notes.md
+            echo "notes=--notes-file notes.md" >> "$GITHUB_ENV"
+          else
+            # A version that was released without a changeset
+            echo "notes=--notes-file install.md --generate-notes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Publish
+        shell: bash
+        run: |
+          gh release create "v$VERSION" build/review-hub-win-x64.exe build/review-hub-win-x64.exe.sig \
+            --target "${{ needs.version.outputs.sha }}" --title "Review hub v$VERSION" $notes
+
+      # Installed copies update from this release: one without a valid signature would strand them
+      - name: Check the release can be installed and updated
+        shell: bash
+        run: |
+          assets="$(gh release view "v$VERSION" --json assets --jq '.assets[].name')"
+          echo "$assets"
+          for name in review-hub-win-x64.exe review-hub-win-x64.exe.sig; do
+            echo "$assets" | grep -Fxq "$name" || { echo "::error::The release has no asset named $name"; exit 1; }
+          done
+          gh release download "v$VERSION" --dir "$RUNNER_TEMP/published" --clobber
+          node -e "
+            const { readFileSync } = require('node:fs')
+            const { verify, createPublicKey } = require('node:crypto')
+            const dir = process.env.RUNNER_TEMP + '/published/'
+            const ok = verify(null, readFileSync(dir + 'review-hub-win-x64.exe'),
+              createPublicKey(readFileSync('scripts/update-public-key.pem')),
+              Buffer.from(readFileSync(dir + 'review-hub-win-x64.exe.sig', 'utf8').trim(), 'base64'))
+            if (!ok) throw new Error('The published signature does not match scripts/update-public-key.pem')
+            console.log('signature OK')
+          "
+          reported="$("$RUNNER_TEMP/published/review-hub-win-x64.exe" version)"
+          [ "$reported" = "$VERSION" ] || { echo "::error::The published exe reports $reported, expected $VERSION"; exit 1; }
