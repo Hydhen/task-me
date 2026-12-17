@@ -1,5 +1,13 @@
 # task-me
 
+## 0.2.1
+
+### Patch Changes
+
+- [`7532a78`](https://github.com/Hydhen/task-me/commit/7532a78edd13293d5192c35981cbe3c768c83721) Thanks [@Hydhen](https://github.com/Hydhen)! - After you send a verdict the whole review window is read-only (checkboxes, notes, pick, screenshot, annotation removal) and the hub refuses edits until you click Reopen, so the agent reads exactly what you sent. Windows are named `Tasklist - <ticket> - <summary>` and the ticket id is shown once (a leading copy of it in the title is dropped). Rounds also join a thread by the ticket id their title starts with, ignoring case, so an agent that forgets the label still reuses the window.
+
+- [`7532a78`](https://github.com/Hydhen/task-me/commit/7532a78edd13293d5192c35981cbe3c768c83721) Thanks [@Hydhen](https://github.com/Hydhen)! - Markdown is now rendered everywhere an agent sends text: the brief (headings, nested and numbered lists, task lists, tables, quotes, code blocks, links), the checklist items (so `**bold**` and `code` no longer show their markers), titles and earlier rounds. Raw HTML stays inert.
+
 ## 0.2.0
 
 ### Minor Changes
