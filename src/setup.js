@@ -10,7 +10,8 @@ import { claudeAvailable, installApp, installedExe, installedVersion, uninstallA
 import { readWebFile } from './runtime.js';
 import { version } from './version.js';
 
-const STATIC_TYPES = { '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const STATIC_TYPES = { '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const STATIC_FILES = /^\/static\/(setup\.css|setup-favicon\.svg|geist-variable\.woff2|geist-mono-variable\.woff2)$/;
 const IDLE_EXIT_MS = 45_000; // the page pings every 3s; when it stops (window closed) we are done
 const MAX_LIFETIME_MS = 20 * 60_000;
 
@@ -39,7 +40,7 @@ export async function runSetup({ uninstall = false } = {}) {
       const { pathname } = new URL(req.url, `http://${host}`);
 
       if (req.method === 'GET' && pathname === '/') return send(res, 200, readWebFile('setup.html'), 'text/html; charset=utf-8');
-      const asset = req.method === 'GET' && pathname.match(/^\/static\/(style\.css|favicon\.svg|favicon\.ico)$/);
+      const asset = req.method === 'GET' && pathname.match(STATIC_FILES);
       if (asset) return send(res, 200, readWebFile(asset[1]), STATIC_TYPES[path.extname(asset[1])]);
 
       if (!pathname.startsWith('/api/') || req.headers['x-setup-token'] !== token) return send(res, 403, { error: 'Forbidden' });
@@ -53,6 +54,7 @@ export async function runSetup({ uninstall = false } = {}) {
           mode: uninstall ? 'uninstall' : 'install',
           version,
           installDir: config.installDir,
+          localAppData: process.env.LOCALAPPDATA ?? null,
           dataDir: config.dataDir,
           installedVersion: await installedVersion(),
           claude: await claude,
@@ -91,7 +93,7 @@ export async function runSetup({ uninstall = false } = {}) {
     console.log(`Setup: ${url}`); // tests drive the page's API directly
   } else {
     try {
-      browser.openPlainAppWindow(url, { width: 560, height: 720 });
+      browser.openPlainAppWindow(url, { width: 576, height: 759 }); // outer size: the page area is 560 x 720
     } catch {
       spawn('cmd.exe', ['/c', 'start', '""', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     }

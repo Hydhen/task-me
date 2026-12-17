@@ -67,7 +67,7 @@ await rcedit(exe, {
 run(process.execPath, [path.join(root, 'node_modules', 'postject', 'dist', 'cli.js'), exe, 'NODE_SEA_BLOB', path.join(outDir, 'review-hub.blob'), '--sentinel-fuse', SENTINEL]);
 
 // 4. Prove it boots and reports the right version.
-const probe = spawnSync(exe, ['version'], { encoding: 'utf8', timeout: 30_000 });
+const probe = spawnSync(exe, ['version'], { windowsHide: true, encoding: 'utf8', timeout: 30_000 });
 if (probe.stdout.trim() !== version) {
   console.error(`Built exe reports "${probe.stdout.trim()}" (stderr: ${probe.stderr.trim()}), expected ${version}`);
   process.exit(1);
@@ -75,7 +75,7 @@ if (probe.stdout.trim() !== version) {
 console.log(`Built ${exe} v${version} (${(fs.statSync(exe).size / 1e6).toFixed(0)} MB)`);
 
 function run(command, args) {
-  const result = spawnSync(command, args, { stdio: 'inherit' });
+  const result = spawnSync(command, args, { stdio: 'inherit', windowsHide: true });
   if (result.status !== 0) {
     console.error(`Command failed: ${path.basename(command)} ${args.join(' ')}`);
     process.exit(result.status ?? 1);

@@ -2,6 +2,7 @@
 // the release carries the exe plus a detached Ed25519 signature, and the public key is baked into the build,
 // so an installed hub only accepts what this project's release pipeline produced.
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +17,11 @@ const api = () => process.env.REVIEW_UPDATE_API || 'https://api.github.com';
 const token = () => process.env.REVIEW_UPDATE_TOKEN || process.env.GITHUB_TOKEN || null;
 
 /** What the UI and `review-hub version` can show. `ready` is set once an update is installed but not yet running. */
-export const state = { ready: null, checkedAt: null, error: null };
+export const state = { ready: null, checkedAt: null, error: null, checking: false };
+/** Emits 'change' whenever `state` does (the tray menu follows it). */
+export const events = new EventEmitter();
+/** False for builds that cannot update (running from source) or when REVIEW_AUTO_UPDATE=0. */
+export const available = () => packaged && process.env.REVIEW_AUTO_UPDATE !== '0';
 
 const headers = (accept) => ({
   accept,
@@ -106,7 +111,7 @@ export function cleanupLeftovers() {
 }
 
 let isIdle = () => false;
-let checking = false;
+let afterInstall = () => process.exit(0); // what to do once an update is installed and nobody is busy
 
 /**
  * Check for a newer release and install it. Called by the background loop (force + exit when idle) and whenever
@@ -114,31 +119,34 @@ let checking = false;
  * since a human may be looking at it; the inbox shows a restart banner instead.
  */
 export async function checkNow({ force = false, exitWhenIdle = false } = {}) {
-  if (!packaged || process.env.REVIEW_AUTO_UPDATE === '0' || state.ready || checking) return state;
+  if (!available() || state.ready || state.checking) return state;
   const recent = state.checkedAt && Date.now() - Date.parse(state.checkedAt) < MIN_LAUNCH_INTERVAL_MS;
   if (recent && !force) return state;
-  checking = true;
+  state.checking = true;
+  events.emit('change');
   try {
     const update = await checkForUpdate();
     if (update) {
       await installUpdate(update);
       console.log(`Updated to v${state.ready}`);
-      if (exitWhenIdle && isIdle()) setTimeout(() => process.exit(0), 500);
+      if (exitWhenIdle && isIdle()) setTimeout(() => afterInstall(), 500);
     }
     state.error = null;
   } catch (err) {
     state.error = err.message;
     console.error(`Update: ${err.message}`);
   } finally {
-    checking = false;
+    state.checking = false;
+    events.emit('change');
   }
   return state;
 }
 
 /** Background loop for the daemon: check shortly after start and every 6 hours; exit once idle after installing. */
-export function startAutoUpdate({ isIdle: idle }) {
-  if (!packaged || process.env.REVIEW_AUTO_UPDATE === '0') return;
+export function startAutoUpdate({ isIdle: idle, onInstalled }) {
+  if (!available()) return;
   isIdle = idle;
+  if (onInstalled) afterInstall = onInstalled;
   cleanupLeftovers();
   const cycle = () => checkNow({ force: true, exitWhenIdle: true });
   setTimeout(cycle, Number(process.env.REVIEW_UPDATE_DELAY_MS) || 15_000).unref();

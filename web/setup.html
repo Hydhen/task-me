@@ -4,112 +4,250 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Review hub setup</title>
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="icon" href="/static/favicon.ico" sizes="48x48">
-  <link rel="stylesheet" href="/static/style.css">
-  <style>
-    main { max-width: 480px; margin: 0 auto; padding: 28px 24px; display: grid; gap: 16px; }
-    h1 { font-size: 22px; }
-    h1 small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 6px; }
-    p { margin: 0; }
-    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 10px; }
-    .facts { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
-    .facts code { word-break: break-all; }
-    label.opt { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-    label.opt input { margin-top: 4px; width: 16px; height: 16px; flex: none; }
-    label.opt small { display: block; color: var(--muted); }
-    .actions { display: flex; gap: 8px; justify-content: flex-end; }
-    button.primary { padding: 8px 20px; }
-    .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-    .steps li { display: flex; gap: 10px; align-items: baseline; }
-    .steps .mark { font-weight: 700; width: 1em; flex: none; }
-    .steps .ok .mark { color: var(--ok); }
-    .steps .bad .mark { color: var(--bad); }
-    .steps small { display: block; color: var(--muted); word-break: break-all; }
-    .note { padding: 8px 12px; border-radius: var(--radius); background: var(--warn-bg); color: var(--warn); font-size: 13px; }
-    .busy { display: flex; gap: 10px; align-items: center; color: var(--muted); }
-  </style>
+  <link rel="icon" href="/static/setup-favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/setup.css">
 </head>
 <body>
-  <main id="app"><div class="busy"><span class="spinner"></span> Loading…</div></main>
+  <main id="app" class="page"></main>
   <script>
-    const token = new URLSearchParams(location.search).get('t');
+    /* The setup window: install / update / reinstall, working, done (or with problems), uninstall.
+       The server (src/setup.js) sends {mode, version, installDir, dataDir, localAppData, installedVersion, claude},
+       takes `run` ({register, shortcut} or {purge}) and `finish` ({open}), and wants a ping every 3 seconds. */
+    const token = new URL(location.href).searchParams.get('t');
     const app = document.getElementById('app');
     const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const api = async (path, body) => {
-      const res = await fetch(`/api/${path}`, { method: body ? 'POST' : 'GET', headers: { 'x-setup-token': token, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-      if (!res.ok) throw new Error((await res.json()).error ?? `HTTP ${res.status}`);
-      return res.json();
+
+    async function api(path, body) {
+      const res = await fetch(`/api/${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'x-setup-token': token, 'content-type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error ?? `HTTP ${res.status}`);
+      return payload;
+    }
+
+    /* ---------- pieces ---------- */
+
+    const MARK = (size) => `<svg viewBox="0 0 120 120" width="${size}" height="${size}" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M31.6 33.3 L49.7 49.7 L88.4 16.1" stroke="#7A5E48" stroke-width="12"/><path d="M31.6 60.4 L49.7 76.8 L88.4 43.2" stroke="#D08850" stroke-width="12"/><path d="M31.6 87.5 L49.7 103.9 L88.4 70.3" stroke="#FFB27A" stroke-width="12"/></svg>`;
+    const LOADER = (size) => `<svg class="tl-loader" viewBox="0 0 120 120" fill="none" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" width="${size}" height="${size}" role="img" aria-label="Loading"><g style="--i:0"><path class="base" d="M31.6 33.3 L49.7 49.7 L88.4 16.1" stroke="var(--tl-c1)"/><path class="run" pathLength="1" d="M31.6 33.3 L49.7 49.7 L88.4 16.1" stroke="var(--tl-c1)"/></g><g style="--i:1"><path class="base" d="M31.6 60.4 L49.7 76.8 L88.4 43.2" stroke="var(--tl-c2)"/><path class="run" pathLength="1" d="M31.6 60.4 L49.7 76.8 L88.4 43.2" stroke="var(--tl-c2)"/></g><g style="--i:2"><path class="base" d="M31.6 87.5 L49.7 103.9 L88.4 70.3" stroke="var(--tl-c3)"/><path class="run" pathLength="1" d="M31.6 87.5 L49.7 103.9 L88.4 70.3" stroke="var(--tl-c3)"/></g></svg>`;
+    const TICK = (size, color) => `<svg viewBox="0 0 12 12" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5 L5 9 L9.5 3.5"/></svg>`;
+    const CROSS = (size, color) => `<svg viewBox="0 0 12 12" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3 L9 9 M9 3 L3 9"/></svg>`;
+    const INFO = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#FFB27A" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="7.5"/><path d="M9 8v4.5M9 5.5v.01"/></svg>';
+    const PROMPT = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#FFB27A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l5 4-5 4M9 14h6"/></svg>';
+    const DASH = '<svg width="14" height="14" viewBox="0 0 14 14" stroke="#7C7C7C" stroke-width="1.6" fill="none" stroke-linecap="round" aria-hidden="true"><path d="M3 7h8"/></svg>';
+
+    const header = (title, subtitle, version) => `
+      <div class="head">
+        <div class="tile">${MARK(42)}</div>
+        <div style="min-width:0">
+          <div class="title-row"><h1>${esc(title)}</h1><span class="chip">v${esc(version)}</span></div>
+          <div class="sub">${esc(subtitle)}</div>
+        </div>
+      </div>`;
+    const resultHeader = (ok, title, version) => `
+      <div class="result">
+        <div class="badge ${ok ? 'ok' : 'bad'}">${ok ? TICK(28, '#6FCF97') : CROSS(26, '#F2766B')}</div>
+        <div><h1>${esc(title)}</h1><div class="sub">Version ${esc(version)}</div></div>
+      </div>`;
+    const footer = (secondary, primary) => `
+      <div class="footer">
+        <button class="btn" id="secondary" ${secondary.disabled ? 'disabled' : ''}>${esc(secondary.label)}</button>
+        ${primary ? `<button class="btn ${primary.danger ? 'danger' : 'primary'}" id="primary" ${primary.disabled ? 'disabled' : ''}>${esc(primary.label)}</button>` : ''}
+      </div>`;
+    const option = ({ id, title, text, checked, disabled, warn }) => `
+      <label class="opt ${disabled ? 'off' : ''}">
+        <input type="checkbox" class="box" id="${id}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
+        <span><span class="t" style="display:block">${esc(title)}</span><span class="d" style="display:block">${esc(text)}</span>${warn ? `<span class="warn" style="display:block">${esc(warn)}</span>` : ''}</span>
+      </label>`;
+
+    const shortPath = (p, localAppData) => (localAppData && p.toLowerCase().startsWith(localAppData.toLowerCase()) ? `%LOCALAPPDATA%${p.slice(localAppData.length)}` : p);
+    const compare = (a, b) => {
+      const x = String(a).split(/[.-]/).map(Number);
+      const y = String(b).split(/[.-]/).map(Number);
+      for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+      return 0;
     };
-    // The wizard process exits when these stop (window closed), so it never lingers.
+
+    /* What each server step is called before it runs, when it worked and when it did not. */
+    const INSTALL_STEPS = {
+      copy: ['Copy the app to the install folder', 'App copied to the install folder', 'Could not copy the app to the install folder'],
+      mcp: ['Register with Claude Code', 'Registered with Claude Code', 'Could not register with Claude Code'],
+      shortcut: ['Create the Start Menu shortcut', 'Start Menu shortcut created', 'Could not create the Start Menu shortcut'],
+      registry: ['Add to Apps & features', 'Added to Apps & features', 'Could not add to Apps & features'],
+    };
+    const UNINSTALL_STEPS = {
+      stop: ['Stop the running hub', 'Stopped the running hub', 'Could not stop the running hub'],
+      mcp: ['Remove the Claude Code registration', 'Removed the Claude Code registration', 'Could not remove the Claude Code registration'],
+      shortcut: ['Delete the Start Menu shortcut', 'Deleted the Start Menu shortcut', 'Could not delete the Start Menu shortcut'],
+      registry: ['Delete the Apps & features entry', 'Deleted the Apps & features entry', 'Could not delete the Apps & features entry'],
+      files: ['Delete the app files', 'Deleted the app files', 'Could not delete the app files'],
+    };
+
+    /* ---------- screens: pure functions from data to markup ---------- */
+
+    const screens = {
+      install(s, mode) {
+        const label = { install: 'Install', update: 'Update', reinstall: 'Reinstall' }[mode];
+        const note = s.installedVersion
+          ? `<div class="note top-gap">${INFO}<div><b>Already installed (v${esc(s.installedVersion)})</b><span>${mode === 'update' ? 'Update' : 'Reinstall'} replaces the app. Your reviews and settings stay where they are.</span></div></div>`
+          : '';
+        return `
+          ${header('Review hub', 'Set up on this computer', s.version)}
+          ${note}
+          <div class="label">Where it goes</div>
+          <div class="card paths">
+            <div><div class="k">Install folder</div><div class="v">${esc(shortPath(s.installDir, s.localAppData))}</div></div>
+            <div><div class="k">Data folder</div><div class="v">${esc(shortPath(s.dataDir, s.localAppData))}</div></div>
+          </div>
+          <div class="label">Options</div>
+          ${option({ id: 'register', title: 'Register with Claude Code', text: 'Adds the Review hub tools to Claude Code (user scope).', checked: Boolean(s.claude), disabled: !s.claude, warn: s.claude ? '' : "Claude Code wasn't found on this computer. Install it, then run setup again to register." })}
+          ${option({ id: 'shortcut', title: 'Add a Start Menu shortcut', text: 'Puts Review hub in the Start Menu with its logo.', checked: true })}
+          ${footer({ label: 'Cancel' }, { label })}`;
+      },
+
+      working(s, mode, run) {
+        const verb = { install: 'Installing', update: 'Updating', reinstall: 'Reinstalling', uninstall: 'Uninstalling' }[mode];
+        const rows = run.rows.map((row) => `<div class="row"><span class="dot"></span>${esc(row)}</div>`).join('');
+        return `
+          ${mode === 'uninstall' ? header('Uninstall Review hub', 'Removing it from this computer', s.version) : header('Review hub', 'Setting up on this computer', s.version)}
+          <div class="working">
+            <div class="loader">${LOADER(76)}</div>
+            <h2>${verb} Review hub…</h2>
+            <p>This takes a few seconds. Keep this window open.</p>
+          </div>
+          <div class="card todo">${rows}</div>
+          ${footer({ label: 'Close', disabled: true }, mode === 'uninstall' ? null : { label: 'Open Review hub', disabled: true })}`;
+      },
+
+      done(s, mode, steps, purge) {
+        const uninstall = mode === 'uninstall';
+        const table = uninstall ? UNINSTALL_STEPS : INSTALL_STEPS;
+        const failed = steps.filter((x) => !x.ok);
+        const ok = failed.length === 0;
+        const copyFailed = steps.some((x) => x.id === 'copy' && !x.ok);
+        const plural = (n) => `${n} problem${n === 1 ? '' : 's'}`;
+        const title = uninstall
+          ? ok ? 'Review hub is uninstalled' : `Uninstalled, with ${plural(failed.length)}`
+          : ok ? 'Review hub is installed' : copyFailed ? 'Setup could not finish' : `Installed, with ${plural(failed.length)}`;
+        const rows = steps.map((x) => {
+          const names = table[x.id] ?? [x.label, x.label, x.label];
+          const text = x.ok ? (uninstall && x.id === 'files' && purge ? 'Deleted the app files and your data' : names[1]) : names[2];
+          return `<div class="row"><div class="line"><span class="icon ${x.ok ? 'ok' : 'bad'}">${x.ok ? TICK(12, '#6FCF97') : CROSS(12, '#F2766B')}</span><span>${esc(text)}</span></div>${!x.ok && x.detail ? `<div class="detail">${esc(x.detail)}</div>` : ''}</div>`;
+        }).join('');
+        const registered = steps.some((x) => x.id === 'mcp' && x.ok);
+        const registerFailed = steps.some((x) => x.id === 'mcp' && !x.ok);
+        const extra = ok && !uninstall && registered
+          ? `<div class="note plain after-card">${PROMPT}<div>Start a <b style="display:inline;font-weight:600">new</b> Claude Code session to use the Review hub tools.</div></div>`
+          : !ok
+            ? `<p class="advice">${registerFailed && !uninstall ? "Review hub works without Claude Code, but its tools won't show up there until registration succeeds. Run setup again once the problem is fixed." : 'Run setup again once the problem is fixed.'}</p>`
+            : '';
+        const buttons = uninstall
+          ? footer({ label: 'Close' }, null)
+          : footer({ label: 'Close' }, { label: 'Open Review hub', disabled: copyFailed });
+        return `${resultHeader(ok, title, s.version)}<div class="card steps" style="margin-top:28px">${rows}</div>${extra}${buttons}`;
+      },
+
+      uninstall(s) {
+        const rows = ['Stop the running hub', 'Remove the Claude Code registration', 'Delete the Start Menu shortcut and Apps & features entry', 'Delete the app files'].map((r) => `<div class="row">${DASH}${esc(r)}</div>`).join('');
+        return `
+          ${header('Uninstall Review hub', 'Remove it from this computer', s.version)}
+          <div class="label">This will</div>
+          <div class="card will">${rows}</div>
+          <div class="label">Your data</div>
+          <label class="opt data">
+            <input type="checkbox" class="box" id="purge">
+            <span><span class="t" style="display:block">Also delete my reviews, screenshots and browser profile</span><span class="d" style="display:block">Leave this off to keep your data in <code>…\\review-hub\\data</code>, so a later install picks it up again.</span></span>
+          </label>
+          ${footer({ label: 'Cancel' }, { label: 'Uninstall', danger: true })}`;
+      },
+
+      closed: () => '<div class="closed">All done. You can close this window.</div>',
+    };
+
+    /* ---------- behaviour ---------- */
+
+    let state = null;
+    let mode = 'install';
+
+    function show(html) {
+      app.innerHTML = html;
+    }
+
+    async function leave(open) {
+      try {
+        await api('finish', { open });
+      } catch {
+        // the server may already be gone
+      }
+      window.close();
+      show(screens.closed());
+    }
+
+    async function run(body, rows, mode) {
+      show(screens.working(state, mode, { rows }));
+      let result;
+      try {
+        result = await api('run', body);
+      } catch (err) {
+        result = { steps: [{ id: mode === 'uninstall' ? 'files' : 'copy', ok: false, label: 'Setup', detail: err.message }] };
+      }
+      show(screens.done(state, mode, result.steps, Boolean(body.purge)));
+      wireFooter({ close: () => leave(false), open: () => leave(true) });
+    }
+
+    function wireFooter({ close, open }) {
+      document.getElementById('secondary')?.addEventListener('click', close);
+      document.getElementById('primary')?.addEventListener('click', open);
+    }
+
+    function showInstall() {
+      show(screens.install(state, mode));
+      wireFooter({
+        close: () => leave(false),
+        open: () => {
+          const register = document.getElementById('register').checked && !document.getElementById('register').disabled;
+          const shortcut = document.getElementById('shortcut').checked;
+          const rows = [INSTALL_STEPS.copy[0], register && INSTALL_STEPS.mcp[0], shortcut && INSTALL_STEPS.shortcut[0], INSTALL_STEPS.registry[0]].filter(Boolean);
+          run({ register, shortcut }, rows, mode);
+        },
+      });
+    }
+
+    function showUninstall() {
+      show(screens.uninstall(state));
+      wireFooter({
+        close: () => leave(false),
+        open: () => {
+          const purge = document.getElementById('purge').checked;
+          run({ purge }, ['Stop the running hub', 'Remove the Claude Code registration', 'Delete the Start Menu shortcut and Apps & features entry', 'Delete the app files'], 'uninstall');
+        },
+      });
+    }
+
+    // Enter presses the primary button, Escape the Cancel / Close button (buttons keep their own Enter).
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') document.getElementById('secondary')?.click();
+      else if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) document.getElementById('primary')?.click();
+    });
+
     setInterval(() => api('ping').catch(() => {}), 3000);
-    api('ping').catch(() => {});
 
-    const stepsHtml = (steps) => `<ul class="steps">${steps.map((s) => `<li class="${s.ok ? 'ok' : 'bad'}"><span class="mark">${s.ok ? '✓' : '✗'}</span><span>${esc(s.label)}${s.detail ? `<small>${esc(s.detail)}</small>` : ''}</span></li>`).join('')}</ul>`;
-    const finish = (open) => api('finish', { open }).finally(() => { document.title = 'Done'; window.close(); app.innerHTML = '<div class="card"><p>All done. You can close this window.</p></div>'; });
-
-    async function start() {
-      const s = await api('state');
-      s.mode === 'uninstall' ? uninstallPage(s) : installPage(s);
-    }
-
-    function installPage(s) {
-      const upgrade = s.installedVersion && s.installedVersion !== s.version;
-      const again = s.installedVersion && !upgrade;
-      app.innerHTML = `
-        <div><h1><img class="logo" src="/static/favicon.svg" alt="">Review hub<small>v${esc(s.version)}</small></h1></div>
-        <p>Agents hand you a brief and a checklist. You review in a window, point at things with DevTools, and the agent gets your verdict.</p>
-        ${s.installedVersion ? `<div class="note">Already installed (v${esc(s.installedVersion)}). ${upgrade ? 'This will replace it.' : 'This will reinstall it.'}</div>` : ''}
-        <div class="card">
-          <ul class="facts">
-            <li>Installs for you only, into <code>${esc(s.installDir)}</code>. No administrator rights.</li>
-            <li>Your reviews stay in <code>${esc(s.dataDir)}</code>, also when updating.</li>
-            <li>Keeps itself up to date from GitHub releases.</li>
-          </ul>
-          <label class="opt"><input type="checkbox" id="register" ${s.claude ? 'checked' : 'disabled'}>
-            <span>Register with Claude Code<small>${s.claude ? 'Adds the review-hub MCP server so your agents can request reviews.' : 'Claude Code was not found on this computer. You can register it later with: <code>review-hub.exe install</code>'}</small></span></label>
-          <label class="opt"><input type="checkbox" id="shortcut" checked><span>Add a Start Menu shortcut<small>Opens your review inbox.</small></span></label>
-        </div>
-        <div class="actions"><button class="primary" id="go">${upgrade ? 'Update' : again ? 'Reinstall' : 'Install'}</button></div>`;
-      document.getElementById('go').onclick = async (e) => {
-        e.target.disabled = true;
-        const options = { register: document.getElementById('register').checked, shortcut: document.getElementById('shortcut').checked };
-        app.innerHTML = '<div class="busy"><span class="spinner"></span> Installing…</div>';
-        try {
-          const { steps, ok } = await api('run', options);
-          app.innerHTML = `
-            <h1>${ok ? 'Review hub is ready' : 'Setup finished with problems'}</h1>
-            <div class="card">${stepsHtml(steps)}</div>
-            ${ok && options.register ? '<p>Start a <strong>new</strong> Claude Code session to use it.</p>' : ''}
-            <div class="actions"><button id="close">Close</button>${steps[0].ok ? '<button class="primary" id="open">Open Review hub</button>' : ''}</div>`;
-          document.getElementById('close').onclick = () => finish(false);
-          document.getElementById('open')?.addEventListener('click', () => finish(true));
-        } catch (err) {
-          app.innerHTML = `<div class="note">${esc(err.message)}</div><div class="actions"><button id="close">Close</button></div>`;
-          document.getElementById('close').onclick = () => finish(false);
+    (async () => {
+      try {
+        state = await api('state');
+        if (state.mode === 'uninstall') {
+          mode = 'uninstall';
+          showUninstall();
+        } else {
+          mode = state.installedVersion ? (compare(state.version, state.installedVersion) > 0 ? 'update' : 'reinstall') : 'install';
+          showInstall();
         }
-      };
-    }
-
-    function uninstallPage(s) {
-      app.innerHTML = `
-        <div><h1><img class="logo" src="/static/favicon.svg" alt="">Uninstall Review hub</h1></div>
-        <div class="card">
-          <p>This removes the program, its Start Menu shortcut and its Claude Code registration.</p>
-          <label class="opt"><input type="checkbox" id="purge"><span>Also delete my reviews, screenshots and the review browser profile<small><code>${esc(s.dataDir)}</code></small></span></label>
-        </div>
-        <div class="actions"><button id="close">Cancel</button><button class="primary" id="go">Uninstall</button></div>`;
-      document.getElementById('close').onclick = () => finish(false);
-      document.getElementById('go').onclick = async () => {
-        const purge = document.getElementById('purge').checked;
-        app.innerHTML = '<div class="busy"><span class="spinner"></span> Uninstalling…</div>';
-        const { steps } = await api('run', { purge });
-        app.innerHTML = `<h1>Review hub was uninstalled</h1><div class="card">${stepsHtml(steps)}</div><div class="actions"><button class="primary" id="close">Close</button></div>`;
-        document.getElementById('close').onclick = () => finish(false);
-      };
-    }
-
-    start().catch((err) => { app.innerHTML = `<div class="note">${esc(err.message)}</div>`; });
+      } catch (err) {
+        show(`<div class="closed">${esc(err.message)}</div>`);
+      }
+    })();
   </script>
 </body>
 </html>

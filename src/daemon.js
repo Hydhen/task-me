@@ -1,12 +1,15 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { browser } from './browser.js';
 import { config } from './config.js';
 import * as hub from './hub.js';
-import { readWebFile } from './runtime.js';
+import { openInboxWindow } from './inbox.js';
+import { readWebFile, selfCommand } from './runtime.js';
 import * as store from './store.js';
 import { splitTitle } from './titles.js';
+import { startTray, trayEnabled } from './tray.js';
 import * as updater from './updater.js';
 import { version } from './version.js';
 
@@ -51,6 +54,8 @@ route('GET', '/api/health', async () => ({
   version,
   cdp: await browser.isUp(),
   cdpPort: config.cdpPort,
+  pid: process.pid,
+  tray: tray.running(),
   update: updater.state,
 }));
 
@@ -60,9 +65,10 @@ route('POST', '/api/update/check', () => {
   return { ok: true };
 });
 
-// Exits so the next CLI/MCP call starts a fresh daemon (used after an update). Reviews persist on disk.
-route('POST', '/api/restart', ({ res }) => {
-  res.on('finish', () => setTimeout(() => process.exit(0), 100));
+// Exits so the next CLI/MCP call starts a fresh daemon (used after an update). With { relaunch: true } the daemon
+// starts its replacement itself (the tray, the Restart button). Reviews persist on disk.
+route('POST', '/api/restart', ({ res, body }) => {
+  res.on('finish', () => setTimeout(() => leave({ relaunch: body.relaunch === true }), 100));
   return { ok: true };
 });
 route('GET', '/api/reviews', () => store.list().map(summary));
@@ -235,6 +241,62 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+/** Stop serving, then either quit or start a fresh copy of this program (which picks up an installed update). */
+let leaving = false;
+async function leave({ relaunch }) {
+  if (leaving) return;
+  leaving = true;
+  tray.stop();
+  server.closeAllConnections();
+  await new Promise((resolve) => {
+    server.close(resolve);
+    setTimeout(resolve, 2000);
+  });
+  if (relaunch) {
+    const { command, args } = selfCommand('daemon');
+    spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true, env: process.env }).unref();
+  }
+  process.exit(0);
+}
+
+/** What the tray menu shows right now. */
+function trayState() {
+  const pending = store.list().filter((r) => r.status === 'pending').length;
+  const u = updater.state;
+  let update = { updateLabel: 'Check for updates', updateId: 'check', updateEnabled: true };
+  if (u.ready) update = { updateLabel: `Restart to update to v${u.ready}`, updateId: 'restart', updateEnabled: true };
+  else if (u.checking) update = { updateLabel: 'Checking for updates...', updateId: 'check', updateEnabled: false };
+  else if (!updater.available()) update = { updateLabel: 'Updates are off in this build', updateId: 'check', updateEnabled: false };
+  else if (u.error) update = { updateLabel: 'Update check failed - try again', updateId: 'check', updateEnabled: true };
+  return {
+    pending,
+    status: `Review hub v${version} - ${pending ? `${pending} waiting for you` : 'nothing waiting'}`,
+    tooltip: pending ? `Review hub - ${pending} waiting for you` : 'Review hub',
+    ...update,
+  };
+}
+
+async function checkForUpdate() {
+  const before = updater.state.ready;
+  const state = await updater.checkNow({ force: true });
+  if (state.ready && !before) tray.balloon('Update ready', `Review hub v${state.ready} is installed. Restart it from this menu to use it.`);
+  else if (state.error) tray.balloon('Update check failed', state.error);
+  else if (!state.ready) tray.balloon('Review hub is up to date', `You have v${version}, the latest release.`);
+}
+
+let lastOpen = 0;
+function onTrayClick(id) {
+  if (id === 'open') {
+    if (Date.now() - lastOpen < 800) return; // a double click arrives as two clicks
+    lastOpen = Date.now();
+    openInboxWindow().catch((err) => console.error(`Tray: could not open the dashboard: ${err.message}`));
+  } else if (id === 'restart') leave({ relaunch: true });
+  else if (id === 'check') checkForUpdate().catch((err) => console.error(err));
+  else if (id === 'quit') leave({ relaunch: false });
+}
+
+let tray = { running: () => false, refresh() {}, balloon() {}, stop() {} };
+
 store.loadAll();
 server.on('error', (err) => {
   console.error(err.code === 'EADDRINUSE' ? `Port ${config.port} is already in use (is the daemon already running?)` : err);
@@ -242,5 +304,13 @@ server.on('error', (err) => {
 });
 server.listen(config.port, '127.0.0.1', () => {
   console.log(`Review hub v${version} on ${config.origin}  (Edge debug port ${config.cdpPort}, data in ${config.dataDir})`);
-  updater.startAutoUpdate({ isIdle: () => store.list().every((r) => r.status !== 'pending') });
+  // The tray starts only once we own the port, so a second daemon that lost the race never shows an icon.
+  tray = startTray({ getState: trayState, onClick: onTrayClick });
+  store.events.on('change', () => tray.refresh());
+  updater.events.on('change', () => tray.refresh());
+  updater.startAutoUpdate({
+    isIdle: () => store.list().every((r) => r.status !== 'pending'),
+    // An installed update restarts the daemon (rather than quitting) so the icon is still there afterwards.
+    onInstalled: () => leave({ relaunch: trayEnabled() }),
+  });
 });

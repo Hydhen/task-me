@@ -20,6 +20,20 @@ export const installedExe = () => path.join(config.installDir, 'review-hub.exe')
 const shortcutPath = () =>
   path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${APP_NAME}.lnk`);
 
+/**
+ * Delete things once this process (maybe the exe being deleted) has exited: a hidden batch file retries until the files
+ * are free, then removes itself. It uses cmd built-ins only (del, rmdir, if, goto), never ping, timeout or PowerShell:
+ * a console program started from a hidden cmd opens a visible window, and that popped up on every uninstall.
+ * The batch only names things relative to `cwd` (cmd reads the file in the OEM code page, so a user name like "Loïc"
+ * would break absolute paths); `probe` is a name that no longer exists once the commands have worked.
+ */
+function deleteAfterExit({ cwd, lines, probe }) {
+  const file = path.join(os.tmpdir(), `review-hub-cleanup-${process.pid}.cmd`);
+  const script = ['@echo off', 'set tries=0', ':retry', ...lines, `if not exist "${probe}" goto done`, 'set /a tries+=1', 'if %tries% lss 1000000 goto retry', ':done', '(goto) 2>nul & del /f /q "%~f0"', ''];
+  fs.writeFileSync(file, script.join('\r\n'));
+  spawn('cmd.exe', ['/d', '/s', '/c', `""${file}""`], { cwd, detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
+}
+
 export const isRunningInstalled = () => packaged && samePath(process.execPath, installedExe());
 
 /** Run a command without blocking the event loop (the setup page keeps pinging while we work). */
@@ -139,17 +153,16 @@ export async function uninstallApp({ purge = false } = {}) {
     await run('reg', ['delete', REGISTRY_KEY, '/f']);
   }));
   steps.push(await step('files', purge ? 'Delete the program and all review data' : 'Delete the program (reviews are kept)', async () => {
-    // This process may be the very exe being deleted: let a detached shell remove it once we have exited.
+    // This process may be the very exe being deleted, and Windows won't delete a running exe.
     const dir = path.dirname(target);
-    const del = purge
-      ? `rmdir /s /q "${dir}" & rmdir /s /q "${config.dataDir}"`
-      : `del /f /q "${target}" "${dir}\\review-hub.old*.exe" "${dir}\\review-hub.new.exe"`;
-    spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 4 127.0.0.1 >nul & ${del}"`], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      windowsVerbatimArguments: true,
-    }).unref();
+    const inside = (p) => path.resolve(p).toLowerCase().startsWith(path.resolve(dir).toLowerCase() + path.sep);
+    if (purge) {
+      const elsewhere = inside(config.dataDir) ? [] : [`rmdir /s /q "${config.dataDir}" 2>nul`];
+      deleteAfterExit({ cwd: path.dirname(dir), lines: [`rmdir /s /q "${path.basename(dir)}" 2>nul`, ...elsewhere], probe: path.basename(dir) });
+    } else {
+      const exe = path.basename(target);
+      deleteAfterExit({ cwd: dir, lines: [`del /f /q "${exe}" 2>nul`, 'del /f /q "review-hub.old*.exe" "review-hub.new.exe" 2>nul'], probe: exe });
+    }
     return purge ? '' : `Your reviews stay in ${config.dataDir}`;
   }));
   return steps;

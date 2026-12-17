@@ -41,6 +41,16 @@ jobs:
       - name: Setup wizard and uninstall
         run: npm run test:setup
 
+      # The wizard page in headless Edge: every screen, a real failed step, keyboard, no overflow
+      - name: Setup window
+        run: npm run test:setup-ui
+
+      # The notification-area icon: the real PowerShell helper, then the daemon's tray logic, against the exe
+      - name: Tray icon
+        run: npm run test:tray
+        env:
+          REVIEW_EXE: build/review-hub.exe
+
       # Builds two versions and checks the self-update (signature, swap, daemon restart) against a fake release feed
       - name: Self-update
         run: npm run test:update

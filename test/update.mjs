@@ -29,6 +29,7 @@ function build(version) {
   const result = spawnSync(process.execPath, [path.join(root, 'scripts', 'build.mjs')], {
     env: { ...process.env, REVIEW_BUILD_VERSION: version, REVIEW_BUILD_OUT: out, REVIEW_UPDATE_PUBLIC_KEY_FILE: publicKeyFile },
     encoding: 'utf8',
+    windowsHide: true,
   });
   assert.equal(result.status, 0, `build ${version} failed:\n${result.stdout}\n${result.stderr}`);
   return path.join(out, 'review-hub.exe');
@@ -76,6 +77,7 @@ const baseEnv = {
   REVIEW_DATA_DIR: path.join(work, 'data'),
   REVIEW_UPDATE_API: `http://127.0.0.1:${API_PORT}`,
   REVIEW_HEADLESS: '1',
+  REVIEW_TRAY: '0',
 };
 const health = () => fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.json(), () => null);
 // Async on purpose: the fake release server lives in this process, so its event loop must keep running.
@@ -144,7 +146,7 @@ try {
 
   step('the daemon updates itself in the background and exits when idle');
   const d = install('d');
-  const daemon = spawn(d, ['daemon'], { env: { ...baseEnv, REVIEW_UPDATE_DELAY_MS: '200' }, stdio: 'ignore' });
+  const daemon = spawn(d, ['daemon'], { env: { ...baseEnv, REVIEW_UPDATE_DELAY_MS: '200' }, stdio: 'ignore', windowsHide: true });
   const exited = new Promise((resolve) => daemon.once('exit', resolve));
   await Promise.race([exited, sleep(30_000).then(() => assert.fail('daemon did not exit after updating'))]);
   assert.equal((await run(d, 'version')).stdout.trim(), '0.2.0');
@@ -158,7 +160,7 @@ try {
   step('a newer program replaces an older daemon that is still running');
   const oldExe = install('old');
   const newExe = install('new', newBuild);
-  const oldDaemon = spawn(oldExe, ['daemon'], { env: { ...baseEnv, REVIEW_AUTO_UPDATE: '0' }, stdio: 'ignore' });
+  const oldDaemon = spawn(oldExe, ['daemon'], { env: { ...baseEnv, REVIEW_AUTO_UPDATE: '0' }, stdio: 'ignore', windowsHide: true });
   await until('old daemon up', async () => (await health())?.version === '0.1.0');
   assert.equal((await run(newExe, 'list')).status, 0);
   assert.equal((await health()).version, '0.2.0', 'daemon should have been replaced');
@@ -167,15 +169,46 @@ try {
 
   step('starting a Claude session (MCP) makes a running daemon check for updates, without stopping it');
   const launchExe = install('launch');
-  const launchDaemon = spawn(launchExe, ['daemon'], { env: { ...baseEnv, REVIEW_UPDATE_DELAY_MS: '3600000' }, stdio: 'ignore' });
+  const launchDaemon = spawn(launchExe, ['daemon'], { env: { ...baseEnv, REVIEW_UPDATE_DELAY_MS: '3600000' }, stdio: 'ignore', windowsHide: true });
   await until('daemon up', async () => (await health())?.version === '0.1.0');
   assert.equal((await health()).update.ready, null, 'nothing installed yet: its own timer is far away');
-  const session = spawn(launchExe, ['mcp'], { env: baseEnv, stdio: ['pipe', 'ignore', 'ignore'] });
+  const session = spawn(launchExe, ['mcp'], { env: baseEnv, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
   await until('update installed because a session started', async () => (await health())?.update?.ready === '0.2.0');
   assert.equal((await health()).version, '0.1.0', 'the daemon keeps running (a human may be using it)');
   assert.equal((await run(launchExe, 'version')).stdout.trim(), '0.2.0', 'the exe on disk is the new one');
   session.kill();
   launchDaemon.kill();
+  await stopDaemon();
+
+  step('with a tray, a background update restarts the daemon on the new version instead of quitting');
+  const trayLog = path.join(work, 'tray.log');
+  const trayCommands = path.join(work, 'tray-commands.log');
+  const trayEnv = { ...baseEnv, REVIEW_TRAY: '1', REVIEW_TRAY_COMMAND: JSON.stringify([process.execPath, path.join(root, 'test', 'fixtures', 'fake-tray.mjs')]), FAKE_TRAY_LOG: trayLog, FAKE_TRAY_COMMANDS: trayCommands };
+  const trayLines = () => (fs.existsSync(trayLog) ? fs.readFileSync(trayLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const t = install('tray');
+  spawn(t, ['daemon'], { env: { ...trayEnv, REVIEW_UPDATE_DELAY_MS: '200' }, stdio: 'ignore', windowsHide: true });
+  const relaunched = await until('daemon relaunched on 0.2.0', async () => {
+    const h = await health();
+    return h?.version === '0.2.0' && h.tray && h;
+  }, 60_000);
+  assert.ok(relaunched.pid);
+  assert.equal(trayLines().filter((m) => m.type === 'started').length, 2, 'the icon came back with the new daemon');
+  await stopDaemon();
+
+  step('the tray menu offers the installed update and restarting from it runs the new version');
+  fs.rmSync(trayLog, { force: true });
+  const menuExe = install('menu');
+  spawn(menuExe, ['daemon'], { env: { ...trayEnv, REVIEW_UPDATE_DELAY_MS: '3600000' }, stdio: 'ignore', windowsHide: true });
+  const before = await until('daemon with tray', async () => (await health())?.version === '0.1.0' && (await health())?.tray && (await health()));
+  const lastTrayState = () => trayLines().filter((m) => m.type === 'state').at(-1);
+  assert.equal(lastTrayState().updateLabel, 'Check for updates');
+  fs.appendFileSync(trayCommands, `${JSON.stringify({ type: 'click', id: 'check' })}\n`);
+  await until('menu shows the update', () => lastTrayState()?.updateLabel === 'Restart to update to v0.2.0' && lastTrayState(), 60_000);
+  assert.equal(lastTrayState().updateId, 'restart');
+  assert.equal((await health()).version, '0.1.0', 'still the old daemon until the user restarts it');
+  fs.appendFileSync(trayCommands, `${JSON.stringify({ type: 'click', id: 'restart' })}\n`);
+  const after = await until('daemon restarted on 0.2.0', async () => (await health())?.version === '0.2.0' && (await health())?.tray && (await health()), 60_000);
+  assert.notEqual(after.pid, before.pid);
   await stopDaemon();
 
   console.log('\nAll update checks passed');

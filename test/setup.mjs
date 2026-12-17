@@ -26,6 +26,7 @@ const env = {
   REVIEW_SETUP_NO_WINDOW: '1',
   REVIEW_PORT: '4786',
   REVIEW_AUTO_UPDATE: '0',
+  REVIEW_TRAY: '0',
 };
 delete env.REVIEW_DATA_DIR;
 
@@ -35,7 +36,7 @@ const shortcut = path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Progr
 const dataMarker = path.join(installDir, 'data', 'reviews', 'keep-me.txt');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const step = (name) => console.log(`- ${name}`);
-const regExists = () => spawnSync('reg', ['query', regPath], { encoding: 'utf8' }).status === 0;
+const regExists = () => spawnSync('reg', ['query', regPath], { windowsHide: true, encoding: 'utf8' }).status === 0;
 
 async function until(label, check, timeoutMs = 20_000) {
   const end = Date.now() + timeoutMs;
@@ -56,7 +57,7 @@ fs.copyFileSync(exeSource, downloaded);
 let failed = false;
 try {
   step('double-click flow: the wizard starts and serves its page');
-  const wizard = spawn(downloaded, ['setup'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const wizard = spawn(downloaded, ['setup'], { env, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
   const exited = new Promise((resolve) => wizard.once('exit', resolve));
   let out = '';
   wizard.stdout.on('data', (d) => (out += d));
@@ -68,7 +69,7 @@ try {
   const page = await fetch(url.origin + '/');
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Review hub setup/);
-  for (const [file, type] of [['favicon.svg', 'image/svg+xml'], ['favicon.ico', 'image/x-icon']]) {
+  for (const [file, type] of [['setup.css', 'text/css; charset=utf-8'], ['setup-favicon.svg', 'image/svg+xml'], ['geist-variable.woff2', 'font/woff2'], ['geist-mono-variable.woff2', 'font/woff2']]) {
     const icon = await fetch(`${url.origin}/static/${file}`);
     assert.equal(icon.status, 200, file);
     assert.equal(icon.headers.get('content-type'), type);
@@ -89,11 +90,11 @@ try {
   assert.ok(run.ok, JSON.stringify(run.steps));
   assert.deepEqual(run.steps.map((s) => s.id), ['copy', 'shortcut', 'registry']);
   assert.ok(fs.existsSync(installed));
-  assert.equal(spawnSync(installed, ['version'], { encoding: 'utf8' }).stdout.trim(), spawnSync(downloaded, ['version'], { encoding: 'utf8' }).stdout.trim());
+  assert.equal(spawnSync(installed, ['version'], { windowsHide: true, encoding: 'utf8' }).stdout.trim(), spawnSync(downloaded, ['version'], { windowsHide: true, encoding: 'utf8' }).stdout.trim());
   assert.ok(fs.existsSync(shortcut), 'Start Menu shortcut');
-  const iconLocation = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject WScript.Shell).CreateShortcut('${shortcut}').IconLocation`], { encoding: 'utf8' }).stdout.trim();
+  const iconLocation = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject WScript.Shell).CreateShortcut('${shortcut}').IconLocation`], { windowsHide: true, encoding: 'utf8' }).stdout.trim();
   assert.equal(iconLocation.toLowerCase(), `${installed},0`.toLowerCase(), 'the shortcut shows the exe icon');
-  const reg = spawnSync('reg', ['query', regPath], { encoding: 'utf8' }).stdout;
+  const reg = spawnSync('reg', ['query', regPath], { windowsHide: true, encoding: 'utf8' }).stdout;
   assert.match(reg, /DisplayName\s+REG_SZ\s+Review hub/);
   assert.match(reg, /UninstallString\s+REG_SZ\s+".*review-hub\.exe" uninstall/);
 
@@ -110,7 +111,7 @@ try {
   step('uninstall keeps the reviews by default');
   fs.mkdirSync(path.dirname(dataMarker), { recursive: true });
   fs.writeFileSync(dataMarker, 'a review');
-  const gone = spawnSync(installed, ['uninstall', '--yes'], { env, encoding: 'utf8', timeout: 60_000 });
+  const gone = spawnSync(installed, ['uninstall', '--yes'], { env, windowsHide: true, encoding: 'utf8', timeout: 60_000 });
   assert.equal(gone.status, 0, gone.stdout + gone.stderr);
   await until('program files deleted', () => !fs.existsSync(installed));
   assert.ok(!fs.existsSync(shortcut), 'shortcut removed');
@@ -119,10 +120,10 @@ try {
 
   step('uninstall --purge deletes everything');
   fs.mkdirSync(installDir, { recursive: true });
-  const installAgain = spawnSync(downloaded, ['install', '--no-register'], { env, encoding: 'utf8', timeout: 60_000 });
+  const installAgain = spawnSync(downloaded, ['install', '--no-register'], { env, windowsHide: true, encoding: 'utf8', timeout: 60_000 });
   assert.equal(installAgain.status, 0, installAgain.stdout + installAgain.stderr);
   assert.ok(fs.existsSync(installed) && regExists());
-  assert.equal(spawnSync(installed, ['uninstall', '--yes', '--purge'], { env, encoding: 'utf8', timeout: 60_000 }).status, 0);
+  assert.equal(spawnSync(installed, ['uninstall', '--yes', '--purge'], { env, windowsHide: true, encoding: 'utf8', timeout: 60_000 }).status, 0);
   await until('install folder deleted', () => !fs.existsSync(installDir));
   assert.ok(!regExists());
 
@@ -132,7 +133,7 @@ try {
   console.error('\nFAILED:', err.message);
   console.error(err.stack);
 } finally {
-  spawnSync('reg', ['delete', regPath, '/f'], { stdio: 'ignore' });
+  spawnSync('reg', ['delete', regPath, '/f'], { stdio: 'ignore', windowsHide: true });
   await sleep(500);
   try {
     fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

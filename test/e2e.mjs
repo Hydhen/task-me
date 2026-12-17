@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const exe = process.env.REVIEW_EXE ? path.resolve(process.env.REVIEW_EXE) : null;
 console.log(exe ? `Testing packaged exe: ${exe}` : 'Testing from source');
 const launch = (subcommand, options) =>
-  exe ? spawn(exe, [subcommand], options) : spawn(process.execPath, [path.join(root, 'src', 'cli.js'), subcommand], options);
+  exe ? spawn(exe, [subcommand], { windowsHide: true, ...options }) : spawn(process.execPath, [path.join(root, 'src', 'cli.js'), subcommand], { windowsHide: true, ...options });
 
 const env = {
   ...process.env,
@@ -29,6 +29,7 @@ const env = {
   REVIEW_DATA_DIR: dataDir,
   REVIEW_HEADLESS: '1',
   REVIEW_AUTO_UPDATE: '0', // never reach out to GitHub from the e2e run
+  REVIEW_TRAY: '0', // no notification-area icons from tests
 };
 
 const statusOf = async (method, route, body) =>

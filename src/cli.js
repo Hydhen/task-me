@@ -73,8 +73,8 @@ async function main() {
       if (!update) return console.log(`Up to date (v${version}).`);
       await installUpdate(update);
       console.log(`Updated v${version} -> v${update.version}.`);
-      // A running daemon exits so the next call starts the new version; no daemon running is fine too.
-      await fetch(`${config.origin}/api/restart`, { method: 'POST' }).catch(() => {});
+      // A running daemon restarts into the new version; no daemon running is fine too.
+      await fetch(`${config.origin}/api/restart`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ relaunch: true }) }).catch(() => {});
       return;
     }
     case undefined:
@@ -117,11 +117,9 @@ function printSteps(steps) {
 
 /** Open the inbox window, or bring the one that is already open to the front. */
 async function openInbox() {
-  const { browser } = await import('./browser.js');
+  const { openInboxWindow } = await import('./inbox.js');
   await ensureDaemon();
-  const open = (await browser.isUp()) && (await browser.targets()).find((t) => t.url === `${config.origin}/`);
-  if (open) await browser.activate(open.id);
-  else await browser.openAppWindow(`${config.origin}/`, { width: 520, height: 720, x: 40, y: 40 });
+  await openInboxWindow();
 }
 
 main().catch((err) => {

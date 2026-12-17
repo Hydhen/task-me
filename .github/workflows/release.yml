@@ -170,6 +170,10 @@ jobs:
         env:
           REVIEW_EXE: build/review-hub.exe
       - run: npm run test:setup
+      - run: npm run test:setup-ui
+      - run: npm run test:tray
+        env:
+          REVIEW_EXE: build/review-hub.exe
       - run: npm run test:update
 
       # The asset name is what installed copies look for. The signature covers exactly these bytes.

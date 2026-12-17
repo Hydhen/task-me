@@ -17,7 +17,9 @@
     "build": "node scripts/build.mjs",
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-version.mjs",
-    "test:setup": "node test/setup.mjs"
+    "test:setup": "node test/setup.mjs",
+    "test:tray": "node test/tray.mjs",
+    "test:setup-ui": "node test/setup-ui.mjs"
   },
   "devDependencies": {
     "@changesets/changelog-github": "2.0.1",

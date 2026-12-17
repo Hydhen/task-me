@@ -25,7 +25,9 @@ Download `review-hub-win-x64.exe` from the [latest release](https://github.com/H
 - adds a Start Menu shortcut, which opens your review inbox,
 - adds an entry to Windows Settings > Apps > Installed apps.
 
-Then start a **new** Claude Code session. Running the same download again updates or reinstalls over an existing copy.
+The window shows where everything goes before you click, offers the Claude Code and shortcut options (Claude Code's is greyed out, with a note, if it isn't installed), shows an animation while it works, then lists what was done. A step that fails is shown with its error and the others still count. Enter presses the main button, Escape cancels.
+
+Then start a **new** Claude Code session. Running the same download again updates or reinstalls over an existing copy, and says which.
 
 Uninstall from Windows Settings > Apps > Review hub. It keeps your reviews unless you tick the box to delete them too.
 
@@ -35,6 +37,20 @@ The executable isn't Authenticode-signed, so Windows SmartScreen may warn about 
 
 Needs Microsoft Edge. Nothing else: the Node runtime is inside the executable.
 
+## Tray icon
+
+While the hub runs it shows an icon in the notification area (it may sit under the ^ overflow arrow; drag it out to keep it visible). It is how you see that the hub is alive and what it is doing.
+
+- **Left click** opens the dashboard (the inbox), or brings it to the front.
+- **Right click** shows the status (`Review hub v0.3.0 - 2 waiting for you`) and:
+  - **Open dashboard**
+  - **Restart**: the hub stops and starts again by itself. Your reviews are kept.
+  - **Check for updates**, which becomes **Restart to update to vX** once an update is installed, with a balloon notification when that happens.
+  - **Quit**: stops the hub. It asks first if reviews are waiting. An agent asking for a review starts it again.
+- The hover text shows how many reviews wait for you.
+
+The icon belongs to the hub process: it appears when the hub starts (an agent asks for a review, or you open the app) and disappears when the hub stops, even if the hub crashes. When a background update is installed and no review is waiting, the hub restarts itself, so the icon comes straight back on the new version. Windows PowerShell draws the icon (no extra files, nothing to install); set `REVIEW_TRAY=0` to run without it.
+
 ## Updates
 
 The daemon checks the latest GitHub release shortly after it starts and every 6 hours. A check also runs when something **launches**: a new Claude Code session starts, or you open the app from the Start Menu (at most once per 30 minutes). When there is a newer version it downloads `review-hub-win-x64.exe` and its signature, and installs it only if all of these hold:
@@ -43,7 +59,7 @@ The daemon checks the latest GitHub release shortly after it starts and every 6 
 2. the downloaded build starts and reports the expected version,
 3. the version is newer than the running one.
 
-The old executable is renamed aside (a running `.exe` can be renamed, not overwritten) and the new one takes its place. After a background check, if no review is waiting on you the daemon exits and the next agent call starts the new version. After a launch-triggered check it keeps running, since you may be looking at it, and the inbox shows an "installed, restart" banner. Reviews and the Edge profile live in `%LOCALAPPDATA%\review-hub\data` and are untouched by updates.
+The old executable is renamed aside (a running `.exe` can be renamed, not overwritten) and the new one takes its place. After a background check, if no review is waiting on you the daemon restarts itself on the new version (without a tray icon it just exits, and the next agent call starts the new version). After a launch-triggered check it keeps running, since you may be looking at it, and the inbox shows an "installed, restart" banner. Reviews and the Edge profile live in `%LOCALAPPDATA%\review-hub\data` and are untouched by updates.
 
 ```powershell
 review-hub update          # check and install now
@@ -98,6 +114,7 @@ Verdicts: `reviewed` (the "Ok - reviewed" button) or `changes_requested`. Screen
 | `REVIEW_EDGE_PATH` | auto-detected | path to `msedge.exe` |
 | `REVIEW_HEADLESS` | off | `1` runs Edge headless (used by the tests) |
 | `REVIEW_AUTO_UPDATE` | on | `0` disables every update check |
+| `REVIEW_TRAY` | on (Windows) | `0` runs the hub without the notification-area icon |
 | `REVIEW_UPDATE_TOKEN` | none | GitHub token, only for a private repository |
 
 ## Security notes
@@ -117,8 +134,12 @@ claude mcp add --scope user review-hub -- node C:/dev/task-me/src/cli.js mcp
 npm test                      # real headless Edge against a fixture app (also: REVIEW_EXE=build/review-hub.exe npm test)
 npm run build                 # build/review-hub.exe
 npm run test:setup            # the double-click wizard and uninstall, against build/review-hub.exe (paths redirected to temp)
+npm run test:setup-ui          # the wizard page itself in headless Edge: every screen, a real failed step, keyboard, no overflow (needs build/review-hub.exe)
+npm run test:tray             # the notification-area icon: real helper, daemon logic, update restart (REVIEW_EXE=... for the exe)
 npm run test:update           # builds 0.1.0 and 0.2.0 and exercises self-update against a fake release feed (~1 min)
 ```
+
+The setup window (`web/setup.html`, `web/setup.css`) is a fixed 560 x 720 page with the Geist fonts bundled (`web/geist-*.woff2`, SIL Open Font License, see `web/geist-LICENSE.txt`) because setup runs offline. The tray icons are `web/tray-white.ico` (dark taskbar) and `web/tray-black.ico` (light taskbar); the tray switches between them with the Windows theme.
 
 The logo lives in `assets/` (source SVG and PNG) and `web/favicon.*` (shown in the windows). `build` stamps `assets/review-hub.ico` and the version info into the exe with rcedit. If the logo changes, regenerate the icon with `node scripts/make-icon.mjs <logo kit>/png` and replace `web/favicon.*`.
 

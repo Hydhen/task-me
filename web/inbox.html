@@ -49,7 +49,7 @@
       banner.hidden = !h.update?.ready;
       if (h.update?.ready) {
         banner.innerHTML = `<span>Version <strong>${esc(h.update.ready)}</strong> is installed. Restart the hub to use it.</span><button class="small" id="restart">Restart</button>`;
-        document.getElementById('restart').onclick = () => fetch('/api/restart', { method: 'POST' }).then(() => setTimeout(refresh, 1500));
+        document.getElementById('restart').onclick = () => fetch('/api/restart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ relaunch: true }) }).then(() => setTimeout(refresh, 1500));
       }
       reviews.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.createdAt.localeCompare(a.createdAt));
       list.innerHTML = reviews.length ? '' : '<div class="empty">No reviews yet. They show up here when an agent asks for one.</div>';
