@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Review</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon.ico" sizes="48x48">
   <link rel="stylesheet" href="/static/style.css">
   <style>
     body { padding-bottom: 70px; }
@@ -16,6 +18,13 @@
     #banner.info { background: var(--warn-bg); color: var(--warn); }
     #banner.error { background: var(--bad-bg); color: var(--bad); }
     #banner.done { background: var(--ok-bg); color: var(--ok); }
+    #banner.waiting { background: var(--warn-bg); color: var(--warn); }
+    #banner > span:first-child:not(.spinner) { flex: 1; }
+    #banner .spinner + span { flex: 1; }
+    #history { display: grid; gap: 8px; margin-top: 8px; }
+    .past { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; font-size: 13px; }
+    .past p { margin: 4px 0 0; white-space: pre-wrap; }
+    .past ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
     main { padding: 4px 16px 16px; }
     section { margin-top: 18px; }
     .prose { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 14px; }
@@ -58,7 +67,7 @@
 <body>
   <header>
     <div class="head-main">
-      <div class="title-row"><h1 id="title">Loading…</h1><span id="label" class="chip" hidden></span></div>
+      <div class="title-row"><h1 id="title">Loading…</h1><span id="label" class="chip" hidden></span><span id="round" class="chip" hidden></span></div>
       <div class="meta"><span id="status" class="status"></span><span id="progress"></span><a id="app" target="_blank" rel="noreferrer"></a></div>
     </div>
     <div class="tools" id="globalTools" hidden>
@@ -69,6 +78,7 @@
   <div id="banner" hidden></div>
   <main id="main">
     <section id="briefSection"><h2>Brief</h2><div id="brief" class="prose"></div></section>
+    <section id="historySection" hidden><details><summary id="historySummary"></summary><div id="history"></div></details></section>
     <section><h2>Checklist</h2><ul id="items" class="items"></ul></section>
     <section id="generalSection" hidden>
       <h2>Pointers</h2>

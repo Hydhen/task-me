@@ -16,13 +16,15 @@
     "test:update": "node test/update.mjs",
     "build": "node scripts/build.mjs",
     "changeset": "changeset",
-    "version-packages": "changeset version && node scripts/sync-version.mjs"
+    "version-packages": "changeset version && node scripts/sync-version.mjs",
+    "test:setup": "node test/setup.mjs"
   },
   "devDependencies": {
     "@changesets/changelog-github": "2.0.1",
     "@changesets/cli": "3.2.0",
     "esbuild": "0.28.2",
-    "postject": "1.0.0-alpha.6"
+    "postject": "1.0.0-alpha.6",
+    "rcedit": "5.0.2"
   },
   "repository": "github:Hydhen/task-me"
 }

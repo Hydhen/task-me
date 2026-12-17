@@ -6,7 +6,7 @@ const ICON = {
   shot: svg('<path d="M3 8a2 2 0 0 1 2-2h2l1.5-2h7L17 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>'),
   note: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
 };
-const STATUS = { pending: 'Pending', reviewed: 'Reviewed', changes_requested: 'Changes requested' };
+const STATUS = { pending: 'Pending', reviewed: 'Reviewed', changes_requested: 'Changes requested', superseded: 'Superseded' };
 
 let review = null;
 let built = false;
@@ -98,6 +98,9 @@ function build() {
   $('#title').textContent = review.title;
   $('#label').hidden = !review.label;
   $('#label').textContent = review.label;
+  $('#round').hidden = review.round < 2;
+  $('#round').textContent = `Round ${review.round}`;
+  buildHistory();
   if (review.appUrl) {
     $('#app').textContent = new URL(review.appUrl).host;
     $('#app').href = review.appUrl;
@@ -113,6 +116,20 @@ function build() {
   $('#shotGeneral').onclick = () => screenshot(null);
   $('#ok').onclick = () => verdict('reviewed');
   $('#changes').onclick = () => verdict('changes_requested');
+}
+
+function buildHistory() {
+  $('#historySection').hidden = !review.history.length;
+  if (!review.history.length) return;
+  $('#historySummary').textContent = `Earlier rounds (${review.history.length})`;
+  $('#history').innerHTML = review.history
+    .map((h) => `
+      <div class="past">
+        <strong>Round ${h.round}</strong> <span class="status ${h.status}">${STATUS[h.status]}</span>
+        ${h.notes ? `<p>${esc(h.notes)}</p>` : ''}
+        ${h.items.length ? `<ul>${h.items.map((i) => `<li>${i.checked ? '' : '(not checked) '}${esc(i.text)}${i.note ? ` - ${esc(i.note)}` : ''}</li>`).join('')}</ul>` : ''}
+      </div>`)
+    .join('');
 }
 
 /* ---------- autosave ---------- */
@@ -210,9 +227,15 @@ function renderBanner(rt) {
   } else if (message) {
     kind = 'error';
     html = `<span>${esc(message)}</span>`;
-  } else if (review.status !== 'pending') {
+  } else if (review.status === 'changes_requested') {
+    // Between two rounds: the agent is working. This window turns into the next round by itself.
+    kind = 'waiting';
+    html = '<span class="spinner"></span><span>Sent to the agent: <strong>Changes requested</strong>. Waiting for the next round…</span><button class="small" id="reopen">Reopen</button>';
+  } else if (review.status === 'reviewed') {
     kind = 'done';
-    html = `<span>Verdict sent: <strong>${STATUS[review.status]}</strong>. The agent can see it.</span><button class="small" id="reopen">Reopen</button>`;
+    html = '<span>Sent to the agent: <strong>Reviewed</strong>. You can close this window.</span><button class="small" id="reopen">Reopen</button>';
+  } else if (review.status === 'superseded') {
+    html = '<span>The agent asked for a newer round before this one was answered.</span>';
   }
   banner.hidden = !html;
   banner.className = kind;
@@ -259,6 +282,12 @@ async function refresh() {
     review = await api('GET', '');
   } catch (err) {
     $('#title').textContent = err.message;
+    return;
+  }
+  if (review.successorId) {
+    // The agent came back with the next round: this same window moves on to it.
+    await flush();
+    location.replace(`/review/${review.successorId}`);
     return;
   }
   if (!built) {

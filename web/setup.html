@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review hub setup</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon.ico" sizes="48x48">
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    main { max-width: 480px; margin: 0 auto; padding: 28px 24px; display: grid; gap: 16px; }
+    h1 { font-size: 22px; }
+    h1 small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+    p { margin: 0; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 10px; }
+    .facts { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+    .facts code { word-break: break-all; }
+    label.opt { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+    label.opt input { margin-top: 4px; width: 16px; height: 16px; flex: none; }
+    label.opt small { display: block; color: var(--muted); }
+    .actions { display: flex; gap: 8px; justify-content: flex-end; }
+    button.primary { padding: 8px 20px; }
+    .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .steps li { display: flex; gap: 10px; align-items: baseline; }
+    .steps .mark { font-weight: 700; width: 1em; flex: none; }
+    .steps .ok .mark { color: var(--ok); }
+    .steps .bad .mark { color: var(--bad); }
+    .steps small { display: block; color: var(--muted); word-break: break-all; }
+    .note { padding: 8px 12px; border-radius: var(--radius); background: var(--warn-bg); color: var(--warn); font-size: 13px; }
+    .busy { display: flex; gap: 10px; align-items: center; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main id="app"><div class="busy"><span class="spinner"></span> Loading…</div></main>
+  <script>
+    const token = new URLSearchParams(location.search).get('t');
+    const app = document.getElementById('app');
+    const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const api = async (path, body) => {
+      const res = await fetch(`/api/${path}`, { method: body ? 'POST' : 'GET', headers: { 'x-setup-token': token, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+      if (!res.ok) throw new Error((await res.json()).error ?? `HTTP ${res.status}`);
+      return res.json();
+    };
+    // The wizard process exits when these stop (window closed), so it never lingers.
+    setInterval(() => api('ping').catch(() => {}), 3000);
+    api('ping').catch(() => {});
+
+    const stepsHtml = (steps) => `<ul class="steps">${steps.map((s) => `<li class="${s.ok ? 'ok' : 'bad'}"><span class="mark">${s.ok ? '✓' : '✗'}</span><span>${esc(s.label)}${s.detail ? `<small>${esc(s.detail)}</small>` : ''}</span></li>`).join('')}</ul>`;
+    const finish = (open) => api('finish', { open }).finally(() => { document.title = 'Done'; window.close(); app.innerHTML = '<div class="card"><p>All done. You can close this window.</p></div>'; });
+
+    async function start() {
+      const s = await api('state');
+      s.mode === 'uninstall' ? uninstallPage(s) : installPage(s);
+    }
+
+    function installPage(s) {
+      const upgrade = s.installedVersion && s.installedVersion !== s.version;
+      const again = s.installedVersion && !upgrade;
+      app.innerHTML = `
+        <div><h1><img class="logo" src="/static/favicon.svg" alt="">Review hub<small>v${esc(s.version)}</small></h1></div>
+        <p>Agents hand you a brief and a checklist. You review in a window, point at things with DevTools, and the agent gets your verdict.</p>
+        ${s.installedVersion ? `<div class="note">Already installed (v${esc(s.installedVersion)}). ${upgrade ? 'This will replace it.' : 'This will reinstall it.'}</div>` : ''}
+        <div class="card">
+          <ul class="facts">
+            <li>Installs for you only, into <code>${esc(s.installDir)}</code>. No administrator rights.</li>
+            <li>Your reviews stay in <code>${esc(s.dataDir)}</code>, also when updating.</li>
+            <li>Keeps itself up to date from GitHub releases.</li>
+          </ul>
+          <label class="opt"><input type="checkbox" id="register" ${s.claude ? 'checked' : 'disabled'}>
+            <span>Register with Claude Code<small>${s.claude ? 'Adds the review-hub MCP server so your agents can request reviews.' : 'Claude Code was not found on this computer. You can register it later with: <code>review-hub.exe install</code>'}</small></span></label>
+          <label class="opt"><input type="checkbox" id="shortcut" checked><span>Add a Start Menu shortcut<small>Opens your review inbox.</small></span></label>
+        </div>
+        <div class="actions"><button class="primary" id="go">${upgrade ? 'Update' : again ? 'Reinstall' : 'Install'}</button></div>`;
+      document.getElementById('go').onclick = async (e) => {
+        e.target.disabled = true;
+        const options = { register: document.getElementById('register').checked, shortcut: document.getElementById('shortcut').checked };
+        app.innerHTML = '<div class="busy"><span class="spinner"></span> Installing…</div>';
+        try {
+          const { steps, ok } = await api('run', options);
+          app.innerHTML = `
+            <h1>${ok ? 'Review hub is ready' : 'Setup finished with problems'}</h1>
+            <div class="card">${stepsHtml(steps)}</div>
+            ${ok && options.register ? '<p>Start a <strong>new</strong> Claude Code session to use it.</p>' : ''}
+            <div class="actions"><button id="close">Close</button>${steps[0].ok ? '<button class="primary" id="open">Open Review hub</button>' : ''}</div>`;
+          document.getElementById('close').onclick = () => finish(false);
+          document.getElementById('open')?.addEventListener('click', () => finish(true));
+        } catch (err) {
+          app.innerHTML = `<div class="note">${esc(err.message)}</div><div class="actions"><button id="close">Close</button></div>`;
+          document.getElementById('close').onclick = () => finish(false);
+        }
+      };
+    }
+
+    function uninstallPage(s) {
+      app.innerHTML = `
+        <div><h1><img class="logo" src="/static/favicon.svg" alt="">Uninstall Review hub</h1></div>
+        <div class="card">
+          <p>This removes the program, its Start Menu shortcut and its Claude Code registration.</p>
+          <label class="opt"><input type="checkbox" id="purge"><span>Also delete my reviews, screenshots and the review browser profile<small><code>${esc(s.dataDir)}</code></small></span></label>
+        </div>
+        <div class="actions"><button id="close">Cancel</button><button class="primary" id="go">Uninstall</button></div>`;
+      document.getElementById('close').onclick = () => finish(false);
+      document.getElementById('go').onclick = async () => {
+        const purge = document.getElementById('purge').checked;
+        app.innerHTML = '<div class="busy"><span class="spinner"></span> Uninstalling…</div>';
+        const { steps } = await api('run', { purge });
+        app.innerHTML = `<h1>Review hub was uninstalled</h1><div class="card">${stepsHtml(steps)}</div><div class="actions"><button class="primary" id="close">Close</button></div>`;
+        document.getElementById('close').onclick = () => finish(false);
+      };
+    }
+
+    start().catch((err) => { app.innerHTML = `<div class="note">${esc(err.message)}</div>`; });
+  </script>
+</body>
+</html>

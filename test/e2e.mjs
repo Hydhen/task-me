@@ -28,6 +28,7 @@ const env = {
   REVIEW_CDP_PORT: String(CDP_PORT),
   REVIEW_DATA_DIR: dataDir,
   REVIEW_HEADLESS: '1',
+  REVIEW_AUTO_UPDATE: '0', // never reach out to GitHub from the e2e run
 };
 
 const api = async (method, route, body) => {
@@ -173,6 +174,35 @@ try {
   assert.equal(result.items[0].checked, true);
   assert.equal(result.items[0].annotations[0].selector, '#save');
   assert.match(result.summary, /Changes requested/);
+
+  step('round 2 with the same label reuses the window and the app tab');
+  const listTargets = async () => (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json()).filter((t) => t.type === 'page');
+  const round2 = await api('POST', '/api/reviews', {
+    title: 'ES-1 Save button (fixes)',
+    label: 'ES-1',
+    app_url: `http://127.0.0.1:${APP_PORT}/`,
+    checklist: ['Button saves'],
+  });
+  assert.equal(round2.round, 2);
+  assert.equal((await api('GET', `/api/reviews/${id}`)).successorId, round2.id, 'round 1 knows its successor');
+  // The open window follows the thread by itself (its page navigates to the new round).
+  await until('window moved to round 2', async () => (await listTargets()).some((t) => t.url === `${hub}/review/${round2.id}`));
+  const afterRound2 = await listTargets();
+  assert.equal(afterRound2.filter((t) => t.url.startsWith(`${hub}/review/`)).length, 1, 'still exactly one review window');
+  assert.equal(afterRound2.filter((t) => t.url.startsWith(`http://127.0.0.1:${APP_PORT}`)).length, 1, 'the app tab is reused');
+  const r2 = await api('GET', `/api/reviews/${round2.id}`);
+  assert.equal(r2.history.length, 1);
+  assert.equal(r2.history[0].status, 'changes_requested');
+  assert.equal(r2.history[0].notes, 'Looks off on hover');
+
+  step('a new round replaces an unanswered one');
+  const round3 = await api('POST', '/api/reviews', { title: 'ES-1 again', label: 'ES-1', app_url: `http://127.0.0.1:${APP_PORT}/`, checklist: ['x'] });
+  assert.equal(round3.round, 3);
+  const superseded = await api('GET', `/api/reviews/${round2.id}/result`);
+  assert.equal(superseded.status, 'superseded');
+  assert.equal(superseded.done, true, 'an agent waiting on round 2 is released');
+  assert.equal((await api('GET', `/api/reviews/${round3.id}`)).history.length, 2);
+  assert.equal((await api('POST', '/api/reviews', { title: 'Other work', checklist: ['y'], open: false })).round, 1, 'no label: its own thread');
 
   step('reviews survive a daemon restart');
   daemon.kill();

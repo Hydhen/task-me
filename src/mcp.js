@@ -1,7 +1,7 @@
 // Minimal MCP server (stdio, newline-delimited JSON-RPC) exposing the review hub to agents.
 import fs from 'node:fs';
 import readline from 'node:readline';
-import { api, waitForVerdict } from './client.js';
+import { api, pokeUpdateCheck, waitForVerdict } from './client.js';
 
 const TOOLS = [
   {
@@ -9,13 +9,16 @@ const TOOLS = [
     description:
       'Hand a piece of work to the human for review. Opens a detached review window showing your brief and checklist, ' +
       'and (if app_url is given) opens the app so the human can point at elements with DevTools. Returns immediately with a review id; ' +
-      'then call wait_for_review. Write the checklist as concrete things to verify in the running app.',
+      'then call wait_for_review. Write the checklist as concrete things to verify in the running app. ' +
+      'For a follow-up round after "changes_requested", pass the same label (or thread) so the human keeps the same window ' +
+      'and sees a loading state while you work, instead of getting a new window each time.',
     inputSchema: {
       type: 'object',
       required: ['title', 'checklist'],
       properties: {
         title: { type: 'string', description: 'Short title, e.g. the ticket key and what changed.' },
-        label: { type: 'string', description: 'Optional tag shown as a chip, e.g. ticket key or worktree name.' },
+        label: { type: 'string', description: 'Optional tag shown as a chip, e.g. ticket key or worktree name. Rounds with the same label share one window.' },
+        thread: { type: 'string', description: 'Optional explicit key tying rounds together when the label is not enough. Defaults to the label.' },
         brief: { type: 'string', description: 'What was asked and what you changed (markdown supported).' },
         checklist: { type: 'array', items: { type: 'string' }, description: 'Things for the human to verify.' },
         app_url: { type: 'string', description: 'URL of the running app on the page to start from (enables element picking).' },
@@ -64,14 +67,16 @@ async function resultContent(result) {
 
 const handlers = {
   async request_review(args) {
-    const { id, url } = await api('POST', '/api/reviews', {
+    const { id, round, url } = await api('POST', '/api/reviews', {
       title: args.title,
       label: args.label,
+      thread: args.thread,
       brief: args.brief,
       checklist: args.checklist,
       appUrl: args.app_url,
     });
-    return [{ type: 'text', text: `Review ${id} opened for the human (${url}). Call wait_for_review with id "${id}" to get the verdict.` }];
+    const where = round > 1 ? `round ${round}, in the human's existing window` : 'in a new window';
+    return [{ type: 'text', text: `Review ${id} opened ${where} (${url}). Call wait_for_review with id "${id}" to get the verdict.` }];
   },
   async wait_for_review({ id, timeout_seconds }) {
     return resultContent(await waitForVerdict(id, Math.min(Number(timeout_seconds) || 120, 600)));
@@ -118,6 +123,8 @@ async function handle(msg) {
       write({ id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } });
   }
 }
+
+pokeUpdateCheck(); // a new session is a launch: if a daemon is up, let it look for an update
 
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!line.trim()) return;

@@ -32,6 +32,11 @@ export async function ensureDaemon() {
   throw new Error(`Could not start the review daemon on port ${config.port}`);
 }
 
+/** Ask a daemon that is already running to look for an update (a launch is a good moment). Never starts one. */
+export function pokeUpdateCheck() {
+  return fetch(`${config.origin}/api/update/check`, { method: 'POST', signal: AbortSignal.timeout(2000) }).catch(() => {});
+}
+
 export async function api(method, route, body) {
   await ensureDaemon();
   const res = await fetch(`${config.origin}${route}`, {

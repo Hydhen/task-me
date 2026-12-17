@@ -165,6 +165,19 @@ try {
   oldDaemon.kill();
   await stopDaemon();
 
+  step('starting a Claude session (MCP) makes a running daemon check for updates, without stopping it');
+  const launchExe = install('launch');
+  const launchDaemon = spawn(launchExe, ['daemon'], { env: { ...baseEnv, REVIEW_UPDATE_DELAY_MS: '3600000' }, stdio: 'ignore' });
+  await until('daemon up', async () => (await health())?.version === '0.1.0');
+  assert.equal((await health()).update.ready, null, 'nothing installed yet: its own timer is far away');
+  const session = spawn(launchExe, ['mcp'], { env: baseEnv, stdio: ['pipe', 'ignore', 'ignore'] });
+  await until('update installed because a session started', async () => (await health())?.update?.ready === '0.2.0');
+  assert.equal((await health()).version, '0.1.0', 'the daemon keeps running (a human may be using it)');
+  assert.equal((await run(launchExe, 'version')).stdout.trim(), '0.2.0', 'the exe on disk is the new one');
+  session.kill();
+  launchDaemon.kill();
+  await stopDaemon();
+
   console.log('\nAll update checks passed');
 } catch (err) {
   failed = true;

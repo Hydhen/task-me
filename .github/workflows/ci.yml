@@ -37,6 +37,10 @@ jobs:
         env:
           REVIEW_EXE: build/review-hub.exe
 
+      # Setup wizard + uninstall, with LOCALAPPDATA / APPDATA / the Apps & features key redirected to throwaway ones
+      - name: Setup wizard and uninstall
+        run: npm run test:setup
+
       # Builds two versions and checks the self-update (signature, swap, daemon restart) against a fake release feed
       - name: Self-update
         run: npm run test:update

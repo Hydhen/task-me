@@ -61,6 +61,21 @@ export const browser = {
     await this.launch([`--app=${url}`, `--window-size=${width},${height}`, `--window-position=${x},${y}`]);
   },
 
+  /** A plain app window in the user's own Edge profile (no debug port): used by the setup wizard. */
+  openPlainAppWindow(url, { width = 560, height = 700 } = {}) {
+    spawn(findEdge(), [`--app=${url}`, `--window-size=${width},${height}`], { detached: true, stdio: 'ignore' }).unref();
+  },
+
+  /** Close the review profile's Edge entirely (needed before its folder can be deleted). */
+  async quit() {
+    if (!(await this.isUp())) return;
+    const version = await (await fetch(`${base}/json/version`)).json();
+    const { CdpClient } = await import('./cdp.js');
+    const cdp = await CdpClient.connect(version.webSocketDebuggerUrl);
+    await cdp.send('Browser.close').catch(() => {});
+    for (let i = 0; i < 20 && (await this.isUp()); i++) await sleep(250);
+  },
+
   async targets() {
     const res = await fetch(`${base}/json/list`);
     const all = await res.json();

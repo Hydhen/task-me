@@ -169,6 +169,7 @@ jobs:
       - run: npm test
         env:
           REVIEW_EXE: build/review-hub.exe
+      - run: npm run test:setup
       - run: npm run test:update
 
       # The asset name is what installed copies look for. The signature covers exactly these bytes.
@@ -186,14 +187,11 @@ jobs:
           cat > install.md <<'EOF'
           ## Install
 
-          Download **review-hub-win-x64.exe** below, then run it once from a terminal:
+          Download **review-hub-win-x64.exe** below and double-click it. A setup window opens: it installs for you
+          only (no administrator rights) into `%LOCALAPPDATA%\review-hub`, registers the `review-hub` MCP server with
+          Claude Code, and adds a Start Menu shortcut. Start a new Claude Code session to use it. Windows only.
 
-          ```
-          review-hub-win-x64.exe install
-          ```
-
-          That copies it to `%LOCALAPPDATA%\review-hub` and registers it with Claude Code as the `review-hub` MCP server.
-          Start a new Claude Code session to use it. Windows only.
+          To uninstall, use Windows Settings > Apps > Installed apps > Review hub.
 
           The executable isn't code-signed yet, so Windows SmartScreen may warn about an unknown publisher:
           choose **More info**, then **Run anyway**. Updates are signed and verified by the hub itself.

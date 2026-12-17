@@ -32,15 +32,19 @@ async function pageTargets() {
   return (await browser.isUp()) ? browser.targets() : [];
 }
 
-/** Open (or focus) the review window and make sure the app tab is attached. */
+/**
+ * Open (or focus) the review window and make sure the app tab is attached.
+ * A later round of the same thread reuses the window still showing an earlier round: that page notices the
+ * successor and navigates itself, so here we only bring it to the front.
+ */
 export async function openReview(review) {
-  const url = reviewUrl(review.id);
-  const existing = (await pageTargets()).find((t) => t.url === url);
+  const threadUrls = new Set(store.threadOf(review).map((r) => reviewUrl(r.id)));
+  const existing = (await pageTargets()).find((t) => threadUrls.has(t.url));
   if (existing) {
     await browser.activate(existing.id);
   } else {
     const slot = store.list().filter((r) => r.status === 'pending').length % 8;
-    await browser.openAppWindow(url, { x: 60 + slot * 40, y: 40 + slot * 40 });
+    await browser.openAppWindow(reviewUrl(review.id), { x: 60 + slot * 40, y: 40 + slot * 40 });
   }
   if (review.appUrl) await ensureSession(review).catch((err) => lastErrors.set(review.id, err.message));
 }

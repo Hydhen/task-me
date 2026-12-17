@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
+import { rcedit } from 'rcedit';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -53,9 +54,16 @@ const seaConfig = path.join(outDir, 'sea-config.json');
 fs.writeFileSync(seaConfig, JSON.stringify({ main: bundle, output: path.join(outDir, 'review-hub.blob'), disableExperimentalSEAWarning: true, assets }, null, 2));
 run(process.execPath, ['--experimental-sea-config', seaConfig]);
 
-// 3. Inject the blob into a copy of node.exe.
+// 3. Copy node.exe, give it our icon and version info, then inject the blob (resources first, so the blob is left untouched).
 const exe = path.join(outDir, 'review-hub.exe');
 fs.copyFileSync(process.execPath, exe);
+const numericVersion = `${version.split(/[-+]/)[0]}.0`;
+await rcedit(exe, {
+  icon: path.join(root, 'assets', 'review-hub.ico'),
+  'file-version': numericVersion,
+  'product-version': numericVersion,
+  'version-string': { ProductName: 'Review hub', FileDescription: 'Review hub', InternalName: 'review-hub', OriginalFilename: 'review-hub.exe', CompanyName: 'Hydhen' },
+});
 run(process.execPath, [path.join(root, 'node_modules', 'postject', 'dist', 'cli.js'), exe, 'NODE_SEA_BLOB', path.join(outDir, 'review-hub.blob'), '--sentinel-fuse', SENTINEL]);
 
 // 4. Prove it boots and reports the right version.

@@ -1,7 +1,8 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { api, waitForVerdict } from './client.js';
+import { api, ensureDaemon, pokeUpdateCheck, waitForVerdict } from './client.js';
 import { config, packaged } from './config.js';
-import { install } from './install.js';
+import { installApp, isRunningInstalled, uninstallApp } from './install.js';
 import { checkForUpdate, installUpdate } from './updater.js';
 import { version } from './version.js';
 
@@ -17,7 +18,14 @@ const USAGE = `review <command>
   mcp                     Run the MCP server on stdio (this is what Claude Code launches).
   version                 Print the version.
   update                  Check for a newer release and install it.
-  install [--no-register] Install the exe under %LOCALAPPDATA%\\review-hub and register it with Claude Code.`;
+
+Packaged exe (double-click it with no arguments to open the setup wizard, or the inbox once installed):
+  setup                   Open the setup wizard.
+  install [--no-register] [--no-shortcut]
+                          Install without the wizard: copy to %LOCALAPPDATA%\\review-hub, register with Claude Code, add a shortcut.
+  uninstall [--yes] [--purge]
+                          Open the uninstall wizard; with --yes, uninstall right away. --purge also deletes all reviews and data.
+  launch                  Open the inbox (or the setup wizard if not installed yet).`;
 
 const [command, ...args] = process.argv.slice(2);
 
@@ -47,12 +55,9 @@ async function main() {
       }
       return;
     }
-    case 'inbox': {
-      const { browser } = await import('./browser.js');
-      await api('GET', '/api/health');
-      await browser.openAppWindow(`${config.origin}/`, { width: 520, height: 720, x: 40, y: 40 });
+    case 'inbox':
+      await openInbox();
       return;
-    }
     case 'daemon':
       await import('./daemon.js');
       return;
@@ -72,13 +77,51 @@ async function main() {
       await fetch(`${config.origin}/api/restart`, { method: 'POST' }).catch(() => {});
       return;
     }
+    case undefined:
+      // Double-clicked (or typed without arguments): run the GUI flow in a hidden copy so no console window lingers.
+      if (!packaged) return console.log(USAGE);
+      spawn(process.execPath, ['launch'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      return;
+    case 'launch': {
+      if (!packaged) throw new Error('launch is for the packaged executable. From source: node src/cli.js inbox');
+      if (!isRunningInstalled()) return (await import('./setup.js')).runSetup();
+      await ensureDaemon();
+      await pokeUpdateCheck(); // opening the app is a launch: look for an update
+      await openInbox();
+      return;
+    }
+    case 'setup':
+      return (await import('./setup.js')).runSetup({ uninstall: args.includes('--uninstall') });
     case 'install':
-      install({ register: !args.includes('--no-register') });
+      printSteps(await installApp({ register: !args.includes('--no-register'), shortcut: !args.includes('--no-shortcut') }));
+      return;
+    case 'uninstall':
+      if (args.includes('--yes')) return printSteps(await uninstallApp({ purge: args.includes('--purge') }));
+      spawn(process.execPath, ['setup', '--uninstall'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      return;
+    case 'help':
+    case '--help':
+    case '-h':
+      console.log(USAGE);
       return;
     default:
       console.log(USAGE);
-      process.exitCode = command ? 1 : 0;
+      process.exitCode = 1;
   }
+}
+
+function printSteps(steps) {
+  for (const s of steps) console.log(`${s.ok ? 'ok  ' : 'FAIL'} ${s.label}${s.detail ? ` - ${s.detail}` : ''}`);
+  if (steps.some((s) => !s.ok)) process.exitCode = 1;
+}
+
+/** Open the inbox window, or bring the one that is already open to the front. */
+async function openInbox() {
+  const { browser } = await import('./browser.js');
+  await ensureDaemon();
+  const open = (await browser.isUp()) && (await browser.targets()).find((t) => t.url === `${config.origin}/`);
+  if (open) await browser.activate(open.id);
+  else await browser.openAppWindow(`${config.origin}/`, { width: 520, height: 720, x: 40, y: 40 });
 }
 
 main().catch((err) => {

@@ -10,6 +10,7 @@ import { compareVersions, updatePublicKey, updateRepo, version } from './version
 
 export const ASSET_NAME = 'review-hub-win-x64.exe';
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const MIN_LAUNCH_INTERVAL_MS = 30 * 60 * 1000;
 
 const api = () => process.env.REVIEW_UPDATE_API || 'https://api.github.com';
 const token = () => process.env.REVIEW_UPDATE_TOKEN || process.env.GITHUB_TOKEN || null;
@@ -104,29 +105,42 @@ export function cleanupLeftovers() {
   }
 }
 
+let isIdle = () => false;
+let checking = false;
+
 /**
- * Background loop for the daemon: check on start and every 6 hours. When an update was installed and
- * nothing is waiting on a human, exit so the next CLI/MCP call starts the new version.
+ * Check for a newer release and install it. Called by the background loop (force + exit when idle) and whenever
+ * something launches (a Claude session starts, the app is opened): those are throttled and never stop the daemon,
+ * since a human may be looking at it; the inbox shows a restart banner instead.
  */
-export function startAutoUpdate({ isIdle }) {
-  if (!packaged || process.env.REVIEW_AUTO_UPDATE === '0') return;
-  cleanupLeftovers();
-  const cycle = async () => {
-    if (state.ready) return;
-    try {
-      const update = await checkForUpdate();
-      if (update) {
-        await installUpdate(update);
-        console.log(`Updated to v${state.ready}`);
-        if (isIdle()) setTimeout(() => process.exit(0), 500);
-      }
-      state.error = null;
-    } catch (err) {
-      state.error = err.message;
-      console.error(`Update: ${err.message}`);
+export async function checkNow({ force = false, exitWhenIdle = false } = {}) {
+  if (!packaged || process.env.REVIEW_AUTO_UPDATE === '0' || state.ready || checking) return state;
+  const recent = state.checkedAt && Date.now() - Date.parse(state.checkedAt) < MIN_LAUNCH_INTERVAL_MS;
+  if (recent && !force) return state;
+  checking = true;
+  try {
+    const update = await checkForUpdate();
+    if (update) {
+      await installUpdate(update);
+      console.log(`Updated to v${state.ready}`);
+      if (exitWhenIdle && isIdle()) setTimeout(() => process.exit(0), 500);
     }
-  };
+    state.error = null;
+  } catch (err) {
+    state.error = err.message;
+    console.error(`Update: ${err.message}`);
+  } finally {
+    checking = false;
+  }
+  return state;
+}
+
+/** Background loop for the daemon: check shortly after start and every 6 hours; exit once idle after installing. */
+export function startAutoUpdate({ isIdle: idle }) {
+  if (!packaged || process.env.REVIEW_AUTO_UPDATE === '0') return;
+  isIdle = idle;
+  cleanupLeftovers();
+  const cycle = () => checkNow({ force: true, exitWhenIdle: true });
   setTimeout(cycle, Number(process.env.REVIEW_UPDATE_DELAY_MS) || 15_000).unref();
   setInterval(cycle, CHECK_INTERVAL_MS).unref();
 }
-

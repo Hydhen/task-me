@@ -9,7 +9,7 @@ import * as store from './store.js';
 import * as updater from './updater.js';
 import { version } from './version.js';
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
 const routes = [];
 const route = (method, pattern, handler) =>
@@ -19,6 +19,7 @@ const summary = (r) => ({
   id: r.id,
   title: r.title,
   label: r.label,
+  round: r.round,
   status: r.status,
   appUrl: r.appUrl,
   checked: r.items.filter((i) => i.checked).length,
@@ -28,7 +29,19 @@ const summary = (r) => ({
   updatedAt: r.updatedAt,
 });
 
-const withRuntime = (r) => ({ ...r, runtime: hub.runtime(r) });
+const withRuntime = (r) => ({
+  ...r,
+  runtime: hub.runtime(r),
+  // The window of an answered round follows the thread to its next round.
+  successorId: store.successorOf(r)?.id ?? null,
+  history: store.threadOf(r).filter((x) => x.round < r.round).map(({ round, status, notes, items, verdictAt }) => ({
+    round,
+    status,
+    notes,
+    verdictAt,
+    items: items.filter((i) => i.note || !i.checked).map(({ text, checked, note }) => ({ text, checked, note })),
+  })),
+});
 
 route('GET', '/api/health', async () => ({
   ok: true,
@@ -37,6 +50,12 @@ route('GET', '/api/health', async () => ({
   cdpPort: config.cdpPort,
   update: updater.state,
 }));
+
+// Something launched (a Claude session, the app): look for an update now, unless one was checked recently.
+route('POST', '/api/update/check', () => {
+  updater.checkNow().catch(() => {}); // downloading can take a while: answer now, the inbox banner shows the result
+  return { ok: true };
+});
 
 // Exits so the next CLI/MCP call starts a fresh daemon (used after an update). Reviews persist on disk.
 route('POST', '/api/restart', ({ res }) => {
@@ -52,9 +71,17 @@ route('POST', '/api/reviews', async ({ body }) => {
     brief: body.brief,
     appUrl: body.appUrl ?? body.app_url,
     checklist: body.checklist,
+    thread: body.thread,
   });
+  // An unanswered earlier round of the same thread is replaced by this one
+  for (const earlier of store.threadOf(review)) {
+    if (earlier.id !== review.id && earlier.status === 'pending') {
+      store.supersede(earlier);
+      hub.release(earlier.id);
+    }
+  }
   if (body.open !== false) await hub.openReview(review);
-  return { id: review.id, url: `${config.origin}/review/${review.id}` };
+  return { id: review.id, round: review.round, url: `${config.origin}/review/${review.id}` };
 });
 
 route('GET', '/api/reviews/:id', ({ params }) => withRuntime(store.get(params.id)));

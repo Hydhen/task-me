@@ -9,7 +9,7 @@ agent ──MCP / CLI──▶  daemon (127.0.0.1:4780)  ◀── review window
 ```
 
 - Each review is its own `--app` window (no tabs or address bar) titled with the ticket label. Run as many as you like.
-- The inbox (`review-hub inbox`) lists every review, pending first, and reopens any window.
+- The inbox (the Start Menu shortcut, or `review-hub inbox`) lists every review, pending first, and reopens any window.
 - **Pick element** (crosshair icon) enters DevTools inspect mode in the app tab. You click, and the review gets the selector, HTML, computed styles, Angular component name (dev builds) and a cropped screenshot, attached to the checklist item.
 - Console errors, exceptions and failed requests from the app tab are recorded and returned with the verdict.
 - Notes and checkboxes autosave, so closing a window loses nothing.
@@ -17,13 +17,18 @@ agent ──MCP / CLI──▶  daemon (127.0.0.1:4780)  ◀── review window
 
 ## Install (Windows)
 
-Download `review-hub-win-x64.exe` from the [latest release](https://github.com/Hydhen/task-me/releases/latest) and run it once from a terminal:
+Download `review-hub-win-x64.exe` from the [latest release](https://github.com/Hydhen/task-me/releases/latest) and **double-click it**. A setup window opens:
 
-```powershell
-.\review-hub-win-x64.exe install
-```
+- installs for you only, into `%LOCALAPPDATA%\review-hub`, no administrator rights,
+- registers the `review-hub` MCP server with Claude Code (user scope), if Claude Code is installed,
+- adds a Start Menu shortcut, which opens your review inbox,
+- adds an entry to Windows Settings > Apps > Installed apps.
 
-It copies itself to `%LOCALAPPDATA%\review-hub\review-hub.exe` and registers it with Claude Code (user scope) as the `review-hub` MCP server. Start a new Claude Code session to use it. Add `--no-register` to skip the registration; the command it would have run is `claude mcp add --scope user review-hub -- "%LOCALAPPDATA%\review-hub\review-hub.exe" mcp`.
+Then start a **new** Claude Code session. Running the same download again updates or reinstalls over an existing copy.
+
+Uninstall from Windows Settings > Apps > Review hub. It keeps your reviews unless you tick the box to delete them too.
+
+Without the wizard (scripts, remote sessions): `review-hub-win-x64.exe install [--no-register] [--no-shortcut]` and `review-hub.exe uninstall --yes [--purge]`.
 
 The executable isn't Authenticode-signed, so Windows SmartScreen may warn about an unknown publisher on the first run: **More info**, then **Run anyway**. Corporate antivirus occasionally flags unsigned single-file executables; the build is reproducible from this repository.
 
@@ -31,20 +36,31 @@ Needs Microsoft Edge. Nothing else: the Node runtime is inside the executable.
 
 ## Updates
 
-The daemon checks the latest GitHub release when it starts and every 6 hours. When there is a newer version it downloads `review-hub-win-x64.exe` and its signature, and installs it only if all of these hold:
+The daemon checks the latest GitHub release shortly after it starts and every 6 hours. A check also runs when something **launches**: a new Claude Code session starts, or you open the app from the Start Menu (at most once per 30 minutes). When there is a newer version it downloads `review-hub-win-x64.exe` and its signature, and installs it only if all of these hold:
 
 1. the Ed25519 signature matches the public key baked into the running build (`scripts/update-public-key.pem`),
 2. the downloaded build starts and reports the expected version,
 3. the version is newer than the running one.
 
-The old executable is renamed aside (a running `.exe` can be renamed, not overwritten) and the new one takes its place. If no review is waiting on you, the daemon then exits and the next agent call starts the new version; otherwise the inbox shows an "installed, restart" banner. Reviews and the Edge profile live in `%LOCALAPPDATA%\review-hub\data` and are untouched by updates.
+The old executable is renamed aside (a running `.exe` can be renamed, not overwritten) and the new one takes its place. After a background check, if no review is waiting on you the daemon exits and the next agent call starts the new version. After a launch-triggered check it keeps running, since you may be looking at it, and the inbox shows an "installed, restart" banner. Reviews and the Edge profile live in `%LOCALAPPDATA%\review-hub\data` and are untouched by updates.
 
 ```powershell
 review-hub update          # check and install now
 review-hub version
 ```
 
-Set `REVIEW_AUTO_UPDATE=0` to turn the background check off. For a private repository, set `REVIEW_UPDATE_TOKEN` to a token with read access.
+Set `REVIEW_AUTO_UPDATE=0` to turn the checks off. For a private repository, set `REVIEW_UPDATE_TOKEN` to a token with read access.
+
+## Rounds
+
+When you answer "Changes requested", the agent fixes things and asks again. Rounds of the same piece of work share a **thread**, named by the `label` (a ticket key, say) or an explicit `thread`. A new round with the same label:
+
+- reuses your review window: after you send your verdict the window shows a waiting state, then turns into the next round by itself,
+- reuses the app tab,
+- keeps your earlier rounds' notes under "Earlier rounds",
+- replaces a previous round nobody answered (an agent waiting on it is released with status `superseded`).
+
+Reviews without a label are always their own thread and open a new window.
 
 ## Agent interface
 
@@ -54,7 +70,7 @@ MCP tools: `request_review`, `wait_for_review`, `get_review`, `list_reviews`.
 
 Suggested instruction for your agents:
 
-> When the change is ready, call `request_review` with a title, a brief of what changed, a checklist of concrete things to verify in the running app, and the `app_url` to start from. Then call `wait_for_review` until it returns a verdict. If changes are requested, address the notes and pointed-at elements, then request a new review.
+> When the change is ready, call `request_review` with a title, a `label` (the ticket key), a brief of what changed, a checklist of concrete things to verify in the running app, and the `app_url` to start from. Then call `wait_for_review` until it returns a verdict. If changes are requested, address the notes and pointed-at elements, then call `request_review` again with the **same label** so the reviewer keeps the same window.
 
 CLI equivalent for agents without MCP:
 
@@ -76,7 +92,7 @@ Verdicts: `reviewed` (the "Ok - reviewed" button) or `changes_requested`. Screen
 | `REVIEW_DATA_DIR` | `%LOCALAPPDATA%\review-hub\data` (exe), `./data` (source) | reviews, screenshots, Edge profile |
 | `REVIEW_EDGE_PATH` | auto-detected | path to `msedge.exe` |
 | `REVIEW_HEADLESS` | off | `1` runs Edge headless (used by the tests) |
-| `REVIEW_AUTO_UPDATE` | on | `0` disables the background update check |
+| `REVIEW_AUTO_UPDATE` | on | `0` disables every update check |
 | `REVIEW_UPDATE_TOKEN` | none | GitHub token, only for a private repository |
 
 ## Security notes
@@ -95,8 +111,11 @@ node src/cli.js <command>     # same commands as the exe, from source
 claude mcp add --scope user review-hub -- node C:/dev/task-me/src/cli.js mcp
 npm test                      # real headless Edge against a fixture app (also: REVIEW_EXE=build/review-hub.exe npm test)
 npm run build                 # build/review-hub.exe
+npm run test:setup            # the double-click wizard and uninstall, against build/review-hub.exe (paths redirected to temp)
 npm run test:update           # builds 0.1.0 and 0.2.0 and exercises self-update against a fake release feed (~1 min)
 ```
+
+The logo lives in `assets/` (source SVG and PNG) and `web/favicon.*` (shown in the windows). `build` stamps `assets/review-hub.ico` and the version info into the exe with rcedit. If the logo changes, regenerate the icon with `node scripts/make-icon.mjs <logo kit>/png` and replace `web/favicon.*`.
 
 ## Releasing
 

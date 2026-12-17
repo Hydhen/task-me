@@ -15,7 +15,10 @@ export function loadAll() {
   fs.mkdirSync(config.reviewsDir, { recursive: true });
   for (const id of fs.readdirSync(config.reviewsDir)) {
     try {
-      reviews.set(id, JSON.parse(fs.readFileSync(reviewFile(id), 'utf8')));
+      const review = JSON.parse(fs.readFileSync(reviewFile(id), 'utf8'));
+      review.threadId ??= review.id; // reviews saved before rounds existed are a thread of one
+      review.round ??= 1;
+      reviews.set(id, review);
     } catch {
       /* skip folders without a readable review.json */
     }
@@ -29,11 +32,20 @@ export function save(review) {
   events.emit('change', review);
 }
 
-export function create({ title, label = '', brief = '', appUrl = '', checklist = [] }) {
+/**
+ * Rounds of the same piece of work share a thread, named by `thread` or else the label (a ticket key).
+ * A review with neither is a thread of its own.
+ */
+export function create({ title, label = '', brief = '', appUrl = '', checklist = [], thread = '' }) {
   if (!title) throw new HttpError(400, 'title is required');
   const now = new Date().toISOString();
+  const threadKey = String(thread || label || '').trim();
+  const previous = threadKey ? threadOf({ threadId: threadKey }).at(-1) : null;
+  const id = newId('r-');
   const review = {
-    id: newId('r-'),
+    id,
+    threadId: threadKey || id,
+    round: previous ? previous.round + 1 : 1,
     title,
     label,
     brief,
@@ -55,6 +67,22 @@ export function create({ title, label = '', brief = '', appUrl = '', checklist =
   reviews.set(review.id, review);
   save(review);
   return review;
+}
+
+/** All rounds of a thread, oldest first. */
+export function threadOf(review) {
+  return [...reviews.values()].filter((r) => r.threadId === review.threadId).sort((a, b) => a.round - b.round);
+}
+
+export function successorOf(review) {
+  return threadOf(review).find((r) => r.round > review.round) ?? null;
+}
+
+/** A newer round replaced a review nobody answered. */
+export function supersede(review) {
+  review.status = 'superseded';
+  review.verdictAt = new Date().toISOString();
+  save(review);
 }
 
 export function get(id) {
@@ -142,6 +170,7 @@ export function toResult(review) {
     id: review.id,
     title: review.title,
     label: review.label,
+    round: review.round,
     status: review.status,
     done: review.status !== 'pending',
     verdictAt: review.verdictAt,
@@ -160,8 +189,13 @@ function publicAnnotation(a) {
 }
 
 function summarize(r) {
-  const verdict = { pending: 'Still pending', reviewed: 'Reviewed - OK', changes_requested: 'Changes requested' }[r.status];
-  const lines = [`# ${r.title}${r.label ? ` (${r.label})` : ''}`, `Verdict: **${verdict}**`, ''];
+  const verdict = {
+    pending: 'Still pending',
+    reviewed: 'Reviewed - OK',
+    changes_requested: 'Changes requested',
+    superseded: 'Superseded: a newer round was requested before this one was answered',
+  }[r.status];
+  const lines = [`# ${r.title}${r.label ? ` (${r.label})` : ''}${r.round > 1 ? ` - round ${r.round}` : ''}`, `Verdict: **${verdict}**`, ''];
   const describe = (a) => {
     const where = a.kind === 'element' ? `\`${a.selector}\`${a.component ? ` in <${a.component}>` : ''}` : 'screenshot';
     return `  - ${where} @ ${a.url}${a.screenshot ? `\n    image: ${a.screenshot}` : ''}`;
