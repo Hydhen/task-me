@@ -1,5 +1,15 @@
 # task-me
 
+## 0.3.0
+
+### Minor Changes
+
+- [`1ab6d3d`](https://github.com/Hydhen/task-me/commit/1ab6d3da307cbfc3fc2eb4ffda5d3a008c48f6d7) Thanks [@Hydhen](https://github.com/Hydhen)! - New setup window: a fixed 560 x 720 dark screen with the logo, the paths, the Claude Code and shortcut options, an animated loader while it works, and a result list that shows each step (with the error for one that failed). Uninstall has its own confirm and result screens. The notification-area icon now uses the dedicated tray mark, white on a dark taskbar and black on a light one, and follows the Windows theme.
+  
+  Uninstall no longer opens a console window: the delayed file removal used `ping` from a hidden shell, which flashed a prompt. It now uses a hidden batch file made only of `cmd` built-ins.
+
+- [`1ab6d3d`](https://github.com/Hydhen/task-me/commit/1ab6d3da307cbfc3fc2eb4ffda5d3a008c48f6d7) Thanks [@Hydhen](https://github.com/Hydhen)! - The hub now lives in the notification area. The icon shows the hub is running and how many reviews wait for you; left click opens the dashboard, right click offers Open, Restart, Check for updates / Restart to update, and Quit. An installed update restarts the hub by itself when nothing is waiting, so the icon comes back on the new version.
+
 ## 0.2.1
 
 ### Patch Changes
