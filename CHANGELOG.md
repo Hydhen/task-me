@@ -1,5 +1,11 @@
 # task-me
 
+## 0.4.0
+
+### Minor Changes
+
+- [`c9327b0`](https://github.com/Hydhen/task-me/commit/c9327b0936992f6e330984d27eb64535da18cf17) Thanks [@Hydhen](https://github.com/Hydhen)! - **Show app** in the inbox and the review window brings the app tab of a review to the front, and reopens it if it was closed. **Shift+Enter** in a review window sends "Ok - reviewed".
+
 ## 0.3.0
 
 ### Minor Changes
