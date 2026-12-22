@@ -285,6 +285,32 @@ try {
   assert.equal((await api('POST', '/api/reviews', { title: 'ES-1 - no label given', checklist: ['z'], open: false })).round, 4, 'the ticket id a title starts with joins the thread');
   assert.equal((await api('POST', '/api/reviews', { title: 'Something else', label: 'es-1', checklist: ['z'], open: false })).round, 5, 'labels match ignoring case');
 
+  step('show app: each review keeps its own tab, and a closed one is reopened');
+  const appTabs = async () => (await listTargets()).filter((t) => t.url.startsWith(`http://127.0.0.1:${APP_PORT}`)).map((t) => t.id);
+  const first = await api('POST', '/api/reviews', { title: 'ES-3 first issue', app_url: `http://127.0.0.1:${APP_PORT}/`, checklist: ['x'] });
+  await until('first linked', async () => (await api('GET', `/api/reviews/${first.id}`)).runtime.attached);
+  const [firstTab] = await appTabs();
+  const other = await api('POST', '/api/reviews', { title: 'ES-2 second issue', app_url: `http://127.0.0.1:${APP_PORT}/`, checklist: ['x'] });
+  const otherTab = await until('second tab', async () => (await appTabs()).find((t) => t !== firstTab));
+  await api('POST', `/api/reviews/${first.id}/app`, {});
+  await api('POST', `/api/reviews/${other.id}/app`, {});
+  assert.equal((await appTabs()).length, 2, 'showing a linked app opens nothing');
+  await fetch(`http://127.0.0.1:${CDP_PORT}/json/close/${otherTab}`);
+  await until('tab closed', async () => !(await appTabs()).includes(otherTab));
+  await api('POST', `/api/reviews/${other.id}/app`, {});
+  const reopened = await appTabs();
+  assert.equal(reopened.length, 2, 'the closed app is reopened');
+  assert.ok(reopened.includes(firstTab), 'the other review keeps its tab');
+
+  step('Shift+Enter in a note sends "reviewed"');
+  // Headless Edge does not open a second app window from a new launch, so open the review page as a tab.
+  const otherWindow = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?${hub}/review/${other.id}`, { method: 'PUT' })).json();
+  const keys = await openPage(otherWindow);
+  await until('window built', () => keys.evaluate(`document.querySelectorAll('.item').length === 1`));
+  await keys.evaluate(`document.querySelector('.item input').click(); document.getElementById('notes').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }))`);
+  await until('verdict sent', async () => (await api('GET', `/api/reviews/${other.id}/result`)).status === 'reviewed');
+  keys.close();
+
   step('reviews survive a daemon restart');
   daemon.kill();
   await sleep(300);

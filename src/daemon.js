@@ -112,6 +112,11 @@ route('POST', '/api/reviews/:id/open', async ({ params }) => {
   return { ok: true };
 });
 
+route('POST', '/api/reviews/:id/app', async ({ params }) => {
+  await hub.showApp(store.get(params.id));
+  return { ok: true };
+});
+
 route('POST', '/api/reviews/:id/verdict', ({ params, body }) => {
   const review = store.get(params.id);
   store.setVerdict(review, body.status, body.notes);

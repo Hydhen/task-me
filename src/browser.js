@@ -86,6 +86,20 @@ export const browser = {
     await fetch(`${base}/json/activate/${targetId}`).catch(() => {});
   },
 
+  /** Bring a tab in front of the user, restoring its window first if it is minimized. */
+  async show(targetId) {
+    const version = await (await fetch(`${base}/json/version`)).json();
+    const { CdpClient } = await import('./cdp.js');
+    const cdp = await CdpClient.connect(version.webSocketDebuggerUrl);
+    try {
+      const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget', { targetId });
+      if (bounds.windowState === 'minimized') await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+    } finally {
+      cdp.close();
+    }
+    await this.activate(targetId);
+  },
+
   /** Open a URL as a new tab (or a new window if there is no normal browser window yet). */
   async openPage(url, { newWindow = false } = {}) {
     if (newWindow) {

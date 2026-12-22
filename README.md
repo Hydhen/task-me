@@ -9,6 +9,8 @@ agent ──MCP / CLI──▶  daemon (127.0.0.1:4780)  ◀── review window
 ```
 
 - Each review is its own `--app` window (no tabs or address bar) named `Tasklist - <ticket> - <summary>`. Run as many as you like.
+- **Show app** (inbox and review window) brings the app tab of that review to the front, and opens a new one if you closed it. The link between a review and its tab is saved, and later rounds inherit it.
+- **Shift+Enter** in a review window sends "Ok - reviewed", asking first if items are unchecked.
 - The inbox (the Start Menu shortcut, or `review-hub inbox`) lists every review, pending first, and reopens any window.
 - **Pick element** (crosshair icon) enters DevTools inspect mode in the app tab. You click, and the review gets the selector, HTML, computed styles, Angular component name (dev builds) and a cropped screenshot, attached to the checklist item.
 - Console errors, exceptions and failed requests from the app tab are recorded and returned with the verdict.

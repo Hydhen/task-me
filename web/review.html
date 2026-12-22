@@ -87,7 +87,7 @@
   <header>
     <div class="head-main">
       <div class="title-row"><h1 id="title">Loading…</h1><span id="label" class="chip" hidden></span><span id="round" class="chip" hidden></span></div>
-      <div class="meta"><span id="status" class="status"></span><span id="progress"></span><a id="app" target="_blank" rel="noreferrer"></a></div>
+      <div class="meta"><span id="status" class="status"></span><span id="progress"></span><a id="app" target="_blank" rel="noreferrer"></a><button class="small" id="showApp" title="Bring the app to the front, or reopen it" hidden>Show app</button></div>
     </div>
     <div class="tools" id="globalTools" hidden>
       <button class="icon" id="pickGeneral" title="Point at an element in the app" aria-label="Point at an element in the app"></button>
@@ -109,7 +109,7 @@
   <footer>
     <span class="hint" id="hint"></span>
     <button id="changes">Changes requested</button>
-    <button id="ok" class="primary">Ok - reviewed</button>
+    <button id="ok" class="primary" title="Shift+Enter" aria-keyshortcuts="Shift+Enter">Ok - reviewed</button>
   </footer>
   <script src="/static/review.js"></script>
 </body>

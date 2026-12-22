@@ -78,6 +78,8 @@ function build() {
   if (review.appUrl) {
     $('#app').textContent = new URL(review.appUrl).host;
     $('#app').href = review.appUrl;
+    $('#showApp').hidden = false;
+    $('#showApp').onclick = () => guarded(() => api('POST', '/app', {}));
   }
   $('#briefSection').hidden = !review.brief;
   $('#brief').innerHTML = md.block(review.brief);
@@ -159,6 +161,13 @@ async function verdict(status) {
   await flush();
   await guarded(() => api('POST', '/verdict', { status, notes: $('#notes').value }));
 }
+
+// Shift+Enter sends "Ok - reviewed", from a note field too (plain Enter still makes a new line there).
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+  e.preventDefault(); // no new line, and no click on whatever button has the focus
+  if (!e.repeat && !$('#ok').disabled) $('#ok').click();
+});
 
 /* ---------- render ---------- */
 

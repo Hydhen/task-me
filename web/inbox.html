@@ -60,9 +60,11 @@
           <div class="row"><span class="name">${md.inline(r.summary)}</span><span class="status ${r.status}">${STATUS[r.status]}</span></div>
           <div class="row">
             <span class="meta">${r.ticket ? `<span class="chip">${esc(r.ticket)}</span>` : ''}${r.round > 1 ? `<span class="chip">Round ${r.round}</span>` : ''}<span>${r.checked}/${r.total} checked</span><span>${ago(r.updatedAt)}</span></span>
-            <span><button class="small" data-open>Open</button> <button class="small link" data-delete>Delete</button></span>
+            <span>${r.appUrl ? '<button class="small" data-app title="Bring the app to the front, or reopen it">Show app</button> ' : ''}<button class="small" data-open>Open</button> <button class="small link" data-delete>Delete</button></span>
           </div>`;
         card.querySelector('[data-open]').onclick = () => call('POST', `/api/reviews/${r.id}/open`);
+        const app = card.querySelector('[data-app]');
+        if (app) app.onclick = () => call('POST', `/api/reviews/${r.id}/app`);
         card.querySelector('[data-delete]').onclick = () => confirm(`Delete "${r.title}"?`) && call('DELETE', `/api/reviews/${r.id}`);
         list.append(card);
       }
